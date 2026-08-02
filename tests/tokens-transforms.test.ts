@@ -113,6 +113,13 @@ describe("coerceValue", () => {
       expect(coerceValue("whatever", "bool")).toBe(true);
     });
 
+    it("treats HA sentinel states as falsy", () => {
+      expect(coerceValue("unavailable", "bool")).toBe(false);
+      expect(coerceValue("unknown", "bool")).toBe(false);
+      expect(coerceValue("none", "bool")).toBe(false);
+      expect(coerceValue("Unavailable", "bool")).toBe(false);
+    });
+
     it("treats empty string as falsy", () => {
       expect(coerceValue("", "bool")).toBe(false);
     });
@@ -134,6 +141,11 @@ describe("applyNumberTransforms", () => {
 
   it("returns original value when non-finite and no $default", () => {
     expect(applyNumberTransforms("hello", tok())).toBe("hello");
+  });
+
+  it("preserves an explicit string coercion (numeric strings stay strings)", () => {
+    expect(applyNumberTransforms("42", tok({ $coerce: "string" }))).toBe("42");
+    expect(applyNumberTransforms("3.14", tok({ $coerce: "string", $round: 0 }))).toBe("3.14");
   });
 
   describe("$map", () => {
@@ -246,10 +258,18 @@ describe("coerceHistoryPointNumber", () => {
     expect(coerceHistoryPointNumber("42.5", "sensor.x", 0, undefined, undefined)).toBe(42.5);
   });
 
-  it("returns 0 for non-numeric values with no default (NaN falls back to def ?? 0)", () => {
+  it("returns undefined (chart gap) for non-numeric values with no default", () => {
     expect(
       coerceHistoryPointNumber("unavailable", "sensor.x", undefined, undefined, undefined),
-    ).toBe(0);
+    ).toBeUndefined();
+    expect(coerceHistoryPointNumber("unknown", "sensor.x", undefined, undefined, undefined)).toBe(
+      undefined,
+    );
+  });
+
+  it("still uses the default for non-numeric values when one is configured", () => {
+    expect(coerceHistoryPointNumber("unavailable", "sensor.x", 0, undefined, undefined)).toBe(0);
+    expect(coerceHistoryPointNumber("unavailable", "sensor.x", -1, undefined, undefined)).toBe(-1);
   });
 
   it("applies transforms", () => {

@@ -38,7 +38,9 @@ export async function deepResolveTokensAsync(
     const spec = input.$data;
 
     const excludeUnavailable = spec.exclude_unavailable ?? true;
-    const includeLegacy = spec.include_unavailable ?? false;
+    // Legacy include_unavailable wins when set; otherwise exclude_unavailable
+    // (default true) decides.
+    const includeUnavailable = spec.include_unavailable ?? !excludeUnavailable;
     const excludeZero = spec.exclude_zero ?? false;
     const sort = spec.sort ?? "none";
     const limit = spec.limit;
@@ -53,11 +55,10 @@ export async function deepResolveTokensAsync(
       watched.add(id);
 
       const st = hass?.states?.[id];
-      const unavailable = !st || st.state === "unavailable" || st.state === "unknown";
-      if (unavailable) {
-        if ((excludeUnavailable && !includeLegacy) || !st) continue;
-        if (!includeLegacy) continue;
-      }
+      if (!st) continue;
+
+      const unavailable = st.state === "unavailable" || st.state === "unknown";
+      if (unavailable && !includeUnavailable) continue;
 
       const displayName =
         override ??
@@ -101,18 +102,23 @@ export async function deepResolveTokensAsync(
     return applyNumberTransforms(coerced, input);
   }
 
+  // Resolve children in parallel so multiple $history/$statistics tokens
+  // fetch concurrently instead of serially.
   if (Array.isArray(input)) {
-    const out = [];
-    for (const x of input)
-      out.push(await deepResolveTokensAsync(x, hass, watched, fetchHistory, fetchStatistics));
-    return out;
+    return Promise.all(
+      input.map((x) => deepResolveTokensAsync(x, hass, watched, fetchHistory, fetchStatistics)),
+    );
   }
 
   if (typeof input === "object") {
+    const entries = Object.entries(input as Record<string, unknown>);
+    const resolved = await Promise.all(
+      entries.map(([, v]) =>
+        deepResolveTokensAsync(v, hass, watched, fetchHistory, fetchStatistics),
+      ),
+    );
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
-      out[k] = await deepResolveTokensAsync(v, hass, watched, fetchHistory, fetchStatistics);
-    }
+    entries.forEach(([k], i) => (out[k] = resolved[i]));
     return out;
   }
 

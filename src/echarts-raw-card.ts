@@ -53,6 +53,13 @@ export class EchartsRawCard extends LitElement {
   private _chart?: ECharts;
   private _resizeObserver?: ResizeObserver;
 
+  // true once the current chart instance has had setOption applied —
+  // gates resize/visibility handlers so they don't re-apply on every event
+  private _chartHasOption = false;
+
+  // renderer the current chart instance was created with
+  private _chartRenderer?: "canvas" | "svg";
+
   private _isConnected = false;
   private _onVisibilityOrPageShow?: () => void;
 
@@ -95,6 +102,22 @@ export class EchartsRawCard extends LitElement {
     this._echartsTheme = undefined;
   }
 
+  private _configuredHeightPx(): number {
+    const px = Number.parseInt(this._config?.height ?? "300", 10);
+    return Number.isFinite(px) && px > 0 ? px : 300;
+  }
+
+  // Masonry view: 1 unit ≈ 50px
+  public getCardSize(): number {
+    return Math.ceil(this._configuredHeightPx() / 50) + (this._config?.title ? 1 : 0);
+  }
+
+  // Sections view: 1 row ≈ 56px + 8px gap
+  public getGridOptions(): { rows: number; columns: number; min_rows: number } {
+    const rows = Math.max(2, Math.round((this._configuredHeightPx() + 8) / 64));
+    return { rows, columns: 12, min_rows: 2 };
+  }
+
   private _debugFlags(): {
     showResolvedOption: boolean;
     logResolvedOption: boolean;
@@ -117,17 +140,22 @@ export class EchartsRawCard extends LitElement {
   }
 
   private _safeStringify(value: unknown, maxChars: number): string {
-    const seen = new WeakSet<object>();
+    // Track ancestors (the current path), not all visited objects — a shared
+    // non-circular reference must serialize normally, not as "[Circular]".
+    const ancestors: object[] = [];
 
     const json = JSON.stringify(
       value,
-      (_key, v) => {
-        if (typeof v === "object" && v !== null) {
-          if (seen.has(v as object)) return "[Circular]";
-          seen.add(v as object);
-        }
+      function (this: unknown, _key, v) {
         if (typeof v === "bigint") return v.toString();
         if (typeof v === "function") return "[Function]";
+        if (typeof v === "object" && v !== null) {
+          while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) {
+            ancestors.pop();
+          }
+          if (ancestors.includes(v as object)) return "[Circular]";
+          ancestors.push(v as object);
+        }
         return v;
       },
       2,
@@ -152,6 +180,7 @@ export class EchartsRawCard extends LitElement {
 
     disposeChart(this._chart);
     this._chart = undefined;
+    this._chartHasOption = false;
 
     this._runId++;
   }
@@ -160,6 +189,22 @@ export class EchartsRawCard extends LitElement {
     super.connectedCallback();
     this._isConnected = true;
 
+    // HA moves card elements in the DOM (masonry column shuffles, view/dashboard
+    // switches), which runs disconnectedCallback → connectedCallback on the SAME
+    // element. disconnectedCallback tears down the chart, the ResizeObserver and
+    // any in-flight fetch, but Lit only ever runs firstUpdated once — so we must
+    // fully re-arm here or the card stays blank until something else pokes it.
+    this._loading = false;
+    this._nextHistoryAllowedMs = 0;
+
+    if (this.hasUpdated) {
+      void this.updateComplete.then(() => {
+        if (!this._isConnected) return;
+        this._setupResizeObserver();
+        this._syncChartWithContainer();
+      });
+    }
+
     // When navigating between Lovelace views, cards can be kept alive and become
     // hidden/shown without a full disconnect. ECharts frequently needs an
     // explicit resize once the element is visible again; otherwise it can render
@@ -167,22 +212,7 @@ export class EchartsRawCard extends LitElement {
     if (!this._onVisibilityOrPageShow) {
       this._onVisibilityOrPageShow = () => {
         if (!this._isConnected) return;
-
-        const el = this._getContainer();
-        if (!el) return;
-
-        // If we're still not laid out, let ResizeObserver handle it later.
-        if (!this._hasSize(el)) return;
-
-        // Ensure chart exists and then resize/apply option defensively.
-        this._ensureChart();
-        if (!this._chart) return;
-
-        safeResize(this._chart, el);
-
-        // If we have config but chart became detached/recreated, re-apply.
-        // This is safe due to the internal runId cancellation.
-        if (this._config?.option) this._applyOption();
+        this._syncChartWithContainer();
       };
 
       window.addEventListener("pageshow", this._onVisibilityOrPageShow);
@@ -226,7 +256,9 @@ export class EchartsRawCard extends LitElement {
 
     // Create a new instance
     this._echartsTheme = this._desiredEchartsTheme(this.hass);
-    this._chart = initChart(el, this._echartsTheme, this._config?.renderer ?? "canvas");
+    this._chartRenderer = this._config?.renderer ?? "canvas";
+    this._chart = initChart(el, this._echartsTheme, this._chartRenderer);
+    this._chartHasOption = false;
   }
 
   private _recreateChartForTheme(): void {
@@ -237,6 +269,7 @@ export class EchartsRawCard extends LitElement {
     if (!this._hasSize(el)) {
       disposeChart(this._chart);
       this._chart = undefined;
+      this._chartHasOption = false;
       this._echartsTheme = this._desiredEchartsTheme(this.hass);
       return;
     }
@@ -244,6 +277,7 @@ export class EchartsRawCard extends LitElement {
     // Dispose old instance
     disposeChart(this._chart);
     this._chart = undefined;
+    this._chartHasOption = false;
 
     // Create new instance safely
     this._ensureChart();
@@ -253,6 +287,49 @@ export class EchartsRawCard extends LitElement {
     }
   }
 
+  private _setupResizeObserver(): void {
+    if (this._resizeObserver) return;
+
+    const el = this._getContainer();
+    if (!el) return;
+
+    this._resizeObserver = new ResizeObserver(() => this._syncChartWithContainer());
+    this._resizeObserver.observe(el);
+  }
+
+  /**
+   * Bring the chart in line with the container's current layout state:
+   * create it if size just appeared, resize it, and (re-)apply the option
+   * if this instance has never received one. Safe to call from anywhere —
+   * runId cancellation and the _chartHasOption gate make it idempotent.
+   */
+  private _syncChartWithContainer(): void {
+    const el = this._getContainer();
+    if (!el) return;
+
+    // Ensure we have a chart once size exists
+    this._ensureChart();
+
+    // If we still don't have one (because size is 0), stop here
+    if (!this._chart) return;
+
+    // If size is 0, DO NOT call resize()
+    if (!this._hasSize(el)) return;
+
+    safeResize(this._chart, el);
+    // If safeResize disposed it (due to an exception), drop reference.
+    if (!getAttachedInstance(el)) {
+      this._chart = undefined;
+      this._chartHasOption = false;
+      return;
+    }
+
+    // Apply the option only when this chart instance doesn't have one yet
+    // (fresh init, or recreated after teardown) — never on plain resizes,
+    // which would restart animations and re-resolve tokens needlessly.
+    if (!this._chartHasOption && this._config?.option) this._applyOption();
+  }
+
   protected firstUpdated(): void {
     // If debug is enabled, log once early so users can confirm config is being read.
     // (applyOption can be deferred until the container has a real size.)
@@ -260,44 +337,23 @@ export class EchartsRawCard extends LitElement {
       console.info("[echarts-raw-card] debug enabled:", this._config.debug);
     }
 
-    const el = this._getContainer();
-    if (!el) return;
-
-    const onResize = () => {
-      // Ensure we have a chart once size exists
-      this._ensureChart();
-
-      // If we still don't have one (because size is 0), stop here
-      if (!this._chart) return;
-
-      // If size is 0, DO NOT call resize()
-      if (!this._hasSize(el)) return;
-
-      safeResize(this._chart, el);
-      // If safeResize disposed it (due to an exception), drop reference.
-      if (!getAttachedInstance(el)) this._chart = undefined;
-
-      // When HA navigates between views, the container can bounce through 0x0.
-      // After size returns, we may need to re-apply the option to avoid a blank chart.
-      if (this._chart && this._config?.option) this._applyOption();
-    };
-
-    this._resizeObserver = new ResizeObserver(onResize);
-    this._resizeObserver.observe(el);
+    this._setupResizeObserver();
 
     // Try once now (may no-op if 0×0)
-    onResize();
-
-    // Only apply option when we actually have a chart
-    if (this._chart) this._applyOption();
+    this._syncChartWithContainer();
   }
 
   protected updated(changed: Map<string, unknown>): void {
     if (changed.has("_config")) {
-      // If renderer changed, recreate chart too (init opts include renderer)
+      // Recreate the chart only if the renderer changed (init opts include
+      // renderer); otherwise setOption(notMerge) below replaces everything.
       // Also, ensure chart exists (config can arrive before layout).
-      if (this._chart) this._recreateChartForTheme();
-      else this._ensureChart();
+      const renderer = this._config?.renderer ?? "canvas";
+      if (this._chart && renderer !== this._chartRenderer) {
+        this._recreateChartForTheme();
+      } else {
+        this._ensureChart();
+      }
 
       this._applyOption();
       return;
@@ -388,16 +444,19 @@ export class EchartsRawCard extends LitElement {
         return;
       }
       if (typeof v !== "object" || v === null) return;
+      // Path-based cycle guard: shared (non-circular) subtrees still get walked.
       if (seen.has(v as object)) return;
       seen.add(v as object);
 
       if (Array.isArray(v)) {
         v.forEach((item, idx) => walk(item, `${p}[${idx}]`));
-        return;
+      } else {
+        for (const [k, child] of Object.entries(v as Record<string, unknown>)) {
+          walk(child, `${p}.${k}`);
+        }
       }
-      for (const [k, child] of Object.entries(v as Record<string, unknown>)) {
-        walk(child, `${p}.${k}`);
-      }
+
+      seen.delete(v as object);
     };
 
     walk(value, path);
@@ -451,7 +510,8 @@ export class EchartsRawCard extends LitElement {
       if (!this._chart) return;
 
       this._watchedEntities = watched;
-      this._warning = undefined;
+      // NOTE: don't reset _warning here — _fetchHistory/_fetchStatistics may
+      // have set a non-fatal warning during resolution that must survive.
 
       const opt = resolved as Record<string, unknown>;
       const option: EChartsOption =
@@ -493,6 +553,7 @@ export class EchartsRawCard extends LitElement {
       const opts: SetOptionOpts = { notMerge: true, lazyUpdate: true };
 
       this._chart.setOption(option, opts);
+      this._chartHasOption = true;
       snapshotFingerprints(this.hass, this._watchedEntities, this._lastFingerprints);
 
       // Resize once after setting option (helps when HA lays out late)
@@ -505,6 +566,7 @@ export class EchartsRawCard extends LitElement {
       // If you want a hard reset, dispose and let the ResizeObserver recreate it.
       disposeChart(this._chart);
       this._chart = undefined;
+      this._chartHasOption = false;
 
       console.error("[echarts-raw-card] applyOption error:", err);
     } finally {

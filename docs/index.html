@@ -6,7 +6,21 @@
   <title>ECharts Raw Card — Home Assistant Lovelace</title>
   <meta name="description"
         content="A power-user Home Assistant Lovelace card that renders raw Apache ECharts options with native entity binding, history queries, transforms, and dark-mode support.">
-  <meta name="theme-color" content="#1a1b26">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0d1117">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+  <link rel="canonical" href="https://rsr5.github.io/lovelace-echarts-raw-card/">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📊</text></svg>">
+
+  <!-- Social sharing -->
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="ECharts Raw Card — Full Apache ECharts in Home Assistant">
+  <meta property="og:description" content="Write raw ECharts option objects in Lovelace with live entity binding, history queries, statistics, transforms, and automatic dark mode. No DSL, no limits.">
+  <meta property="og:url" content="https://rsr5.github.io/lovelace-echarts-raw-card/">
+  <meta property="og:image" content="https://rsr5.github.io/lovelace-echarts-raw-card/images/hero.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="ECharts Raw Card — Full Apache ECharts in Home Assistant">
+  <meta name="twitter:description" content="Write raw ECharts option objects in Lovelace with live entity binding, history queries, statistics, transforms, and automatic dark mode.">
+  <meta name="twitter:image" content="https://rsr5.github.io/lovelace-echarts-raw-card/images/hero.png">
 
   <!-- Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -91,9 +105,11 @@
       position: sticky;
       top: 0;
       z-index: 100;
-      background: var(--bg-secondary);
+      /* semi-transparent so the backdrop blur actually shows through */
+      background: color-mix(in srgb, var(--bg-secondary) 82%, transparent);
       border-bottom: 1px solid var(--border);
       backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
     }
     .top-nav-inner {
       max-width: 1200px;
@@ -165,6 +181,11 @@
     .sidebar a:hover {
       color: var(--accent);
       background: var(--accent-subtle);
+    }
+    .sidebar a.active {
+      color: var(--accent);
+      background: var(--accent-subtle);
+      font-weight: 600;
     }
     .sidebar .indent { padding-left: 28px; font-size: 0.82rem; }
 
@@ -271,6 +292,7 @@
 
     /* ===== Code Blocks ===== */
     pre {
+      position: relative;
       background: var(--bg-code);
       border: 1px solid var(--border);
       border-radius: var(--radius);
@@ -280,6 +302,25 @@
       font-size: 0.85rem;
       line-height: 1.6;
     }
+    .copy-btn {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      padding: 4px 10px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      font-family: var(--body-font);
+      color: var(--text-secondary);
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      cursor: pointer;
+      opacity: 0;
+      transition: opacity 0.15s, color 0.15s, border-color 0.15s;
+    }
+    pre:hover .copy-btn, .copy-btn:focus-visible { opacity: 1; }
+    .copy-btn:hover { color: var(--accent); border-color: var(--accent); }
+    .copy-btn.copied { color: var(--green); border-color: var(--green); opacity: 1; }
     pre code {
       font-family: var(--code-font);
       background: none;
@@ -425,6 +466,16 @@
       .hero h1 { font-size: 2rem; }
       .top-nav-links { gap: 16px; }
     }
+
+    @media (max-width: 560px) {
+      /* keep only Install + GitHub in the nav on small phones */
+      .top-nav-links li:nth-child(1),
+      .top-nav-links li:nth-child(3),
+      .top-nav-links li:nth-child(4),
+      .top-nav-links li:nth-child(5) {
+        display: none;
+      }
+    }
   </style>
 </head>
 <body>
@@ -481,6 +532,7 @@
       <li><a href="#caching">Caching &amp; Performance</a></li>
       <li><a href="#dark-mode">Dark Mode</a></li>
       <li><a href="#debugging">Debugging</a></li>
+      <li><a href="#troubleshooting">Troubleshooting</a></li>
       <li><a href="#chart-ideas">Chart Ideas</a></li>
       <li class="indent"><a href="#battery-bubbles">Battery Bubbles</a></li>
     </ul>
@@ -498,6 +550,8 @@
         history queries, transforms, and automatic dark-mode support.
       </p>
       <div class="badges">
+        <a class="badge badge-blue" href="https://github.com/rsr5/lovelace-echarts-raw-card/releases" target="_blank" style="text-decoration: none;">v1.0.4</a>
+        <span class="badge">HA 2023.8+</span>
         <span class="badge badge-green">✓ Full ECharts</span>
         <span class="badge badge-blue">✓ Live Entities</span>
         <span class="badge badge-purple">✓ History Queries</span>
@@ -513,7 +567,7 @@
         </a>
       </div>
       <div class="hero-screenshot">
-        <img src="images/hero.png" alt="ECharts Raw Card demo charts in Home Assistant" />
+        <img src="images/hero.png" alt="ECharts Raw Card demo charts in Home Assistant" width="1536" height="1024" />
       </div>
     </div>
 
@@ -587,14 +641,18 @@
 
       <h3>Via HACS (Recommended)</h3>
       <ol>
-        <li>Open HACS → <strong>Frontend</strong> → <strong>Custom Repositories</strong></li>
-        <li>Add this repository — Category: <strong>Lovelace</strong></li>
-        <li>Install the card</li>
-        <li>Add the resource under <strong>Settings → Dashboards → Resources</strong>:
+        <li>Open the <strong>HACS</strong> panel in Home Assistant</li>
+        <li>Open the <strong>⋮</strong> menu (top right) → <strong>Custom repositories</strong></li>
+        <li>Add <code>https://github.com/rsr5/lovelace-echarts-raw-card</code> — Type: <strong>Dashboard</strong></li>
+        <li>Search for <strong>ECharts Raw Card</strong> and download it</li>
+      </ol>
+      <div class="callout callout-info">
+        <div class="callout-title">ℹ️ Resource registration</div>
+        If your dashboards are managed in the UI (storage mode — the default), HACS registers the
+        card resource automatically and you're done. Only add it manually (YAML mode) if needed:
 <pre><code class="language-yaml">url: /hacsfiles/lovelace-echarts-raw-card/echarts-raw-card.js
 type: module</code></pre>
-        </li>
-      </ol>
+      </div>
 
       <h3>Manual Installation</h3>
       <ol>
@@ -1074,16 +1132,34 @@ value:
               <td>Hours of history to fetch</td>
             </tr>
             <tr>
+              <td><code>start</code> / <code>end</code></td>
+              <td>string | number</td>
+              <td>—</td>
+              <td>Explicit time range override (ISO string or epoch ms); takes precedence over <code>hours</code></td>
+            </tr>
+            <tr>
               <td><code>mode</code></td>
               <td>string</td>
               <td><em>auto</em></td>
               <td><code>values</code> or <code>series</code></td>
             </tr>
             <tr>
+              <td><code>attr</code></td>
+              <td>string</td>
+              <td>—</td>
+              <td>Read an attribute instead of <code>state</code> from each history point</td>
+            </tr>
+            <tr>
               <td><code>coerce</code></td>
               <td>string</td>
               <td><code>number</code></td>
               <td>Type coercion for values</td>
+            </tr>
+            <tr>
+              <td><code>default</code></td>
+              <td>any</td>
+              <td>—</td>
+              <td>Value plotted for unavailable/unparseable states. Without it, those points become gaps</td>
             </tr>
             <tr>
               <td><code>series_type</code></td>
@@ -1223,7 +1299,7 @@ value:
       color: "#f44336"</code></pre>
 
       <h3 id="statistics-options"><code>$statistics</code> Options Reference</h3>
-      <div class="table-wrap">
+      <div class="table-wrapper">
         <table>
           <thead>
             <tr>
@@ -1371,6 +1447,55 @@ option:
       </ul>
     </section>
 
+    <!-- ======== TROUBLESHOOTING ======== -->
+    <section id="troubleshooting">
+      <h2>Troubleshooting</h2>
+
+      <h3>⚠️ "My chart is blank" — JavaScript functions in YAML</h3>
+      <p>
+        This is the <strong>#1 gotcha</strong>. Many ECharts examples on the web use JavaScript
+        functions — <code>formatter: (params) => ...</code>, <code>symbolSize: function (val) ...</code>.
+        <strong>Home Assistant YAML cannot express real functions</strong>: they arrive as strings,
+        and ECharts fails silently, often rendering nothing at all.
+      </p>
+      <p>
+        The card detects this and shows a warning listing exactly where the functions are.
+        Replace them with ECharts <strong>string templates</strong>
+        (e.g. <code>formatter: "{b}: {c} W"</code>) or move the math into a
+        <a href="#token-transforms">token transform</a>.
+      </p>
+
+      <h3>Chart is blank after switching views or on first load</h3>
+      <ul>
+        <li>Make sure you're on the <strong>latest release</strong> — older versions could stay blank after Lovelace re-attached the card (fixed since v1.0.4).</li>
+        <li>Enable <a href="#debugging"><code>debug: true</code></a> and check the resolved option — if <code>series.data</code> is empty, the problem is the query, not the render.</li>
+        <li>Check the browser console for <code>[echarts-raw-card]</code> errors.</li>
+      </ul>
+
+      <h3>Unavailable entities</h3>
+      <ul>
+        <li><code>$entity</code> — resolves to <code>$default</code> when the entity is missing; states like <code>unavailable</code> resolve to <code>$default</code> too when a numeric coercion fails.</li>
+        <li><code>$data</code> — unavailable/unknown entities are <strong>skipped</strong> by default; set <code>exclude_unavailable: false</code> to keep them.</li>
+        <li><code>$history</code> — unavailable periods become <strong>gaps</strong> in the line. Set <code>default: 0</code> if you'd rather plot a value.</li>
+        <li><code>$coerce: bool</code> — <code>unavailable</code>/<code>unknown</code> coerce to <code>false</code>, never <code>true</code>.</li>
+      </ul>
+
+      <h3>History looks stale</h3>
+      <p>
+        History and statistics responses are cached (<code>cache_seconds</code>, default 30 for
+        <code>$history</code>, 300 for <code>$statistics</code>). Lower it if you need fresher data,
+        raise it to reduce API load on busy dashboards.
+      </p>
+
+      <h3>Still stuck?</h3>
+      <p>
+        Open an issue on
+        <a href="https://github.com/rsr5/lovelace-echarts-raw-card/issues" target="_blank">GitHub</a>
+        with your card YAML and the debug output — the resolved option from
+        <code>debug: true</code> makes most problems obvious.
+      </p>
+    </section>
+
     <!-- ======== CHART IDEAS ======== -->
     <section id="chart-ideas">
       <h2>Chart Ideas — Beyond Line &amp; Bar</h2>
@@ -1378,6 +1503,12 @@ option:
         The whole point of this card is unlocking chart types that HA can't do natively.
         Here are some ideas to get you started. Each one links to the ECharts example that inspired it.
       </p>
+      <div class="callout callout-tip">
+        <div class="callout-title">💡 Complete, copy-paste-ready configs</div>
+        Every chart below (and more — solar production, electricity cost, kitchen behaviour, a full
+        infra-health dashboard) has a complete YAML file in the
+        <a href="https://github.com/rsr5/lovelace-echarts-raw-card/tree/main/examples" target="_blank">examples/ directory</a>.
+      </div>
 
       <h3>🌡️ Gauge Cluster — System Health</h3>
       <p>
@@ -1385,7 +1516,7 @@ option:
         Four gauges in one card — something HA's native gauge card can't do.
       </p>
       <div class="example-screenshot">
-        <img src="images/gauges.png" alt="System Health gauge cluster" />
+        <img src="images/gauges.png" alt="System Health gauge cluster" width="921" height="877" loading="lazy" />
       </div>
 <pre><code class="language-yaml">type: custom:echarts-raw-card
 height: 440px
@@ -1454,6 +1585,10 @@ option:
     # … repeat for Router CPU (green), HA Memory (orange),
     #   Router Memory (purple) with center offsets:
     #   ["67%","32%"], ["33%","72%"], ["67%","72%"]</code></pre>
+      <p>
+        Full four-gauge config:
+        <a href="https://github.com/rsr5/lovelace-echarts-raw-card/blob/main/examples/infra-health-dashboard.yaml" target="_blank">examples/infra-health-dashboard.yaml</a>
+      </p>
 
       <h3>🕸️ Radar — Room Climate Comparison</h3>
       <p>
@@ -1462,7 +1597,7 @@ option:
         <a href="https://echarts.apache.org/examples/en/editor.html?c=radar" target="_blank">ECharts radar →</a>
       </p>
       <div class="example-screenshot">
-        <img src="images/radar.png" alt="Room Climate Radar chart" />
+        <img src="images/radar.png" alt="Room Climate Radar chart" width="899" height="902" loading="lazy" />
       </div>
 <pre><code class="language-yaml">type: custom:echarts-raw-card
 height: 480px
@@ -1555,7 +1690,7 @@ option:
         Hover for kW values and percentages.
       </p>
       <div class="example-screenshot">
-        <img src="images/donut.png" alt="Power Sources donut chart" />
+        <img src="images/donut.png" alt="Power Sources donut chart" width="927" height="795" loading="lazy" />
       </div>
 <pre><code class="language-yaml">type: custom:echarts-raw-card
 height: 400px
@@ -1626,7 +1761,7 @@ option:
         Instantly see which energy category dominates your day.
       </p>
       <div class="example-screenshot">
-        <img src="images/nightingale.png" alt="Nightingale rose energy chart" />
+        <img src="images/nightingale.png" alt="Nightingale rose energy chart" width="916" height="870" loading="lazy" />
       </div>
 <pre><code class="language-yaml">type: custom:echarts-raw-card
 height: 440px
@@ -1709,7 +1844,7 @@ option:
         <strong>HA template sensor</strong> to pre-process the rate data.
       </p>
       <div class="example-screenshot">
-        <img src="images/prices.png" alt="Octopus Agile pricing chart" />
+        <img src="images/prices.png" alt="Octopus Agile pricing chart" width="770" height="700" loading="lazy" />
       </div>
       <h4>Step 1 — Template sensor helper</h4>
       <p>Add this to your <code>configuration.yaml</code> (replace the event entity ID with your own):</p>
@@ -1822,7 +1957,7 @@ option:
         <a href="https://echarts.apache.org/examples/en/editor.html?c=graph-force" target="_blank">ECharts force graph →</a>
       </p>
       <div class="example-screenshot">
-        <img src="images/battery-bubbles.png" alt="Battery Bubbles force graph chart" />
+        <img src="images/battery-bubbles.png" alt="Battery Bubbles force graph chart" width="968" height="820" loading="lazy" />
       </div>
 <pre><code class="language-yaml">type: custom:echarts-raw-card
 height: 600px
@@ -1878,6 +2013,64 @@ option:
   </main>
 </div>
 
-<script>hljs.highlightAll();</script>
+<script>
+  hljs.highlightAll();
+
+  // ---- Copy buttons on all code blocks ----
+  document.querySelectorAll("pre").forEach((pre) => {
+    const code = pre.querySelector("code");
+    if (!code) return;
+
+    const btn = document.createElement("button");
+    btn.className = "copy-btn";
+    btn.type = "button";
+    btn.textContent = "Copy";
+    btn.setAttribute("aria-label", "Copy code to clipboard");
+
+    btn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(code.textContent);
+        btn.textContent = "Copied!";
+        btn.classList.add("copied");
+        setTimeout(() => {
+          btn.textContent = "Copy";
+          btn.classList.remove("copied");
+        }, 1600);
+      } catch {
+        btn.textContent = "Failed";
+        setTimeout(() => (btn.textContent = "Copy"), 1600);
+      }
+    });
+
+    pre.appendChild(btn);
+  });
+
+  // ---- Sidebar scrollspy ----
+  const tocLinks = Array.from(document.querySelectorAll(".sidebar a[href^='#']"));
+  const targets = tocLinks
+    .map((a) => document.getElementById(a.getAttribute("href").slice(1)))
+    .filter(Boolean);
+
+  if ("IntersectionObserver" in window && targets.length) {
+    const byId = new Map(tocLinks.map((a) => [a.getAttribute("href").slice(1), a]));
+    let activeLink = null;
+
+    const spy = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const link = byId.get(entry.target.id);
+          if (!link || link === activeLink) continue;
+          activeLink?.classList.remove("active");
+          link.classList.add("active");
+          activeLink = link;
+        }
+      },
+      { rootMargin: "-80px 0px -70% 0px" },
+    );
+
+    targets.forEach((t) => spy.observe(t));
+  }
+</script>
 </body>
 </html>

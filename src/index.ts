@@ -3,7 +3,8 @@ import "./echarts-raw-card";
 // Console banner (similar vibe to other HA custom cards)
 (() => {
   const name = "ECharts Raw Card";
-  const version = "1.0.3"; // keep in sync with package.json or replace later
+  // injected from package.json at build time (vite.config.ts `define`)
+  const version = typeof __CARD_VERSION__ !== "undefined" ? __CARD_VERSION__ : "dev";
   const badgeStyle =
     "background:#1f2937;color:#fff;padding:2px 8px;border-radius:999px;font-weight:600;";
   const nameStyle =

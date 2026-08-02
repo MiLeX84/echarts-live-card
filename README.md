@@ -37,17 +37,27 @@ Unlike most chart cards, this one does **not** invent a DSL for charts — you w
 
 ## Installation (HACS)
 
-1. HACS → **Frontend** → **Custom repositories**
-2. Add this repository  
-   - Category: **Lovelace**
-3. Install
-4. Add the resource:
-   - **Settings → Dashboards → Resources**
-   - URL:  
-     ```
-     /hacsfiles/lovelace-echarts-raw-card/echarts-raw-card.js
-     ```
-   - Type: **JavaScript Module**
+Requires Home Assistant **2023.8+**.
+
+1. Open the **HACS** panel in Home Assistant
+2. Open the **⋮** menu (top right) → **Custom repositories**
+3. Add `https://github.com/rsr5/lovelace-echarts-raw-card` — Type: **Dashboard**
+4. Search for **ECharts Raw Card** and download it
+
+If your dashboards are managed in the UI (storage mode — the default), HACS registers the
+resource automatically and you're done. For YAML-mode dashboards, add it manually under
+**Settings → Dashboards → Resources**:
+
+```yaml
+url: /hacsfiles/lovelace-echarts-raw-card/echarts-raw-card.js
+type: module
+```
+
+### Manual installation
+
+Download `echarts-raw-card.js` from the
+[Releases](https://github.com/rsr5/lovelace-echarts-raw-card/releases) page, copy it to
+`/config/www/`, and add `/local/echarts-raw-card.js` as a JavaScript module resource.
 
 ---
 
@@ -410,12 +420,27 @@ renderer: svg
 
 For **complete reference**, chart recipes, and full YAML configs, see the **[documentation site](https://rsr5.github.io/lovelace-echarts-raw-card/)**.
 
+Complete, copy-paste-ready card configs live in the [`examples/`](examples/) directory —
+solar production, electricity cost, battery bubbles, a full infra-health dashboard, and more.
+
+---
+
+## Troubleshooting
+
+**Blank chart?** The #1 cause: JavaScript functions in the YAML (`formatter: (p) => ...`).
+Home Assistant YAML can't express real functions — ECharts fails silently. The card shows a
+warning listing where they are; replace them with ECharts string templates
+(e.g. `formatter: "{b}: {c} W"`). For everything else, enable `debug: true` and inspect the
+resolved option, or see the
+[troubleshooting guide](https://rsr5.github.io/lovelace-echarts-raw-card/#troubleshooting).
+
 ---
 
 ## Error Handling
 
 - Errors are rendered inline
-- Chart is safely cleared
+- Non-fatal problems (e.g. an invalid `$history` time range) render as warnings while the rest of the chart still draws
+- Unavailable history states become chart gaps (or `default`, if configured), never fake zeros
 - Resize/update loops are prevented
 
 ---

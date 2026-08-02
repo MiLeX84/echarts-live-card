@@ -10,6 +10,8 @@ export function coerceValue(raw: unknown, mode: TokenObject["$coerce"] = "auto")
       const s = raw.toLowerCase().trim();
       if (["on", "true", "1", "yes", "home", "open"].includes(s)) return true;
       if (["off", "false", "0", "no", "not_home", "closed"].includes(s)) return false;
+      // HA sentinel states must never coerce to true
+      if (["unavailable", "unknown", "none"].includes(s)) return false;
       return Boolean(s);
     }
     return Boolean(raw);
@@ -32,6 +34,10 @@ export function coerceValue(raw: unknown, mode: TokenObject["$coerce"] = "auto")
 }
 
 export function applyNumberTransforms(value: unknown, token: TokenObject): unknown {
+  // An explicit string coercion must survive — "42" stays "42", it doesn't
+  // re-enter the numeric pipeline and come out as 42.
+  if (token.$coerce === "string") return value;
+
   let x = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(x)) return token.$default ?? value;
 
@@ -132,6 +138,14 @@ export function coerceHistoryPointNumber(
   // Pre-map binary sensor strings ("on"→1, "off"→0) before the main pipeline,
   // so they don't collapse to the default value for NaN.
   const mapped = coerceBinaryToNumber(raw);
+
+  // Unavailable/unparseable states become chart gaps unless an explicit
+  // default was configured — plotting them as 0 draws misleading dips.
+  if (def == null) {
+    const coerced = coerceValue(mapped, coerceMode);
+    const cn = typeof coerced === "number" ? coerced : Number(coerced);
+    if (!Number.isFinite(cn)) return undefined;
+  }
 
   const v = applyTransformsWithSpec(mapped, entityId, def, coerceMode, transforms);
   const n = typeof v === "number" ? v : Number(v);

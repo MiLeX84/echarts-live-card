@@ -1,11 +1,18 @@
+import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
 
 const isProd = !!process.env.CI || process.env.BUILD_MODE === "production";
+
+const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf-8")) as {
+  version: string;
+};
 
 export default defineConfig({
   define: {
     "process.env.NODE_ENV": JSON.stringify("production"),
     "process.env": {},
+    // single source of truth for the console banner version
+    __CARD_VERSION__: JSON.stringify(pkg.version),
   },
   // ─────────────────────────────────────────────
   // Dev server (unchanged from yours)

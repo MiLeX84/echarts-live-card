@@ -27,6 +27,9 @@ export function historyCacheKey(
     sample,
     overrides,
     minimal,
+    JSON.stringify(spec.default ?? null),
+    spec.name_from ?? "friendly_name",
+    spec.show_symbol ? "1" : "0",
   ].join("|");
 }
 

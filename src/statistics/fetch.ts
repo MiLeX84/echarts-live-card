@@ -45,6 +45,7 @@ export function statisticsCacheKey(
     spec.mode ?? "",
     spec.series_type ?? "",
     JSON.stringify(spec.series_overrides ?? {}),
+    spec.name_from ?? "friendly_name",
   ].join("|");
 }
 
