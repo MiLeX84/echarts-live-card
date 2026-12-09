@@ -28,6 +28,13 @@ import {
   loadLastOption,
   saveLastOption,
 } from "./card/last-option-cache";
+import {
+  HOLD_EMPHASIS_MAX_MS,
+  cacheLimitChars,
+  normalizeTouchEmphasis,
+  withEmphasisDisabled,
+  type TouchEmphasis,
+} from "./card/interaction";
 
 /** How long a detached chart is kept before it is disposed (keep_chart_on_detach). */
 const DETACHED_DISPOSE_MS = 10 * 60 * 1000;
@@ -97,6 +104,14 @@ export class EchartsRawCard extends LitElement {
   // pending dispose of a chart kept alive while detached
   private _detachedDisposeTimer?: ReturnType<typeof setTimeout>;
 
+  // keep_tooltip: last pointer position on the chart and whether a tooltip is open
+  private _lastPointer?: { x: number; y: number };
+  private _tooltipOpen = false;
+
+  // touch_emphasis "hold": listeners on the container + safety timer
+  private _holdWiredEl?: HTMLElement;
+  private _holdTimer?: ReturnType<typeof setTimeout>;
+
   public setConfig(config: LovelaceCardConfig): void {
     if (!config) throw new Error("Invalid configuration");
     if (!("option" in config)) throw new Error("Missing required `option`");
@@ -124,15 +139,78 @@ export class EchartsRawCard extends LitElement {
     showLoading: boolean;
     keepChartOnDetach: boolean;
     cacheLastChart: boolean;
+    cacheMaxChars: number;
+    cacheStorage: "local" | "session";
     updateMode: "merge" | "replace";
+    keepTooltip: boolean;
+    touchEmphasis: TouchEmphasis;
   } {
     const cfg = this._config;
     return {
       showLoading: cfg?.show_loading === true,
       keepChartOnDetach: cfg?.keep_chart_on_detach !== false,
       cacheLastChart: cfg?.cache_last_chart !== false,
+      cacheMaxChars: cacheLimitChars(cfg?.cache_max_kb),
+      cacheStorage: cfg?.cache_storage === "session" ? "session" : "local",
       updateMode: cfg?.update_mode === "replace" ? "replace" : "merge",
+      keepTooltip: cfg?.keep_tooltip !== false,
+      touchEmphasis: normalizeTouchEmphasis(cfg?.touch_emphasis),
     };
+  }
+
+  /** Track pointer + tooltip state on a new chart instance (keep_tooltip). */
+  private _wireChart(chart: ECharts): void {
+    this._tooltipOpen = false;
+    try {
+      const zr = chart.getZr();
+      const remember = (e: { offsetX?: number; offsetY?: number }) => {
+        if (typeof e.offsetX === "number" && typeof e.offsetY === "number") {
+          this._lastPointer = { x: e.offsetX, y: e.offsetY };
+        }
+      };
+      zr.on("mousemove", remember);
+      zr.on("mousedown", remember);
+      zr.on("click", remember);
+      chart.on("showTip", () => {
+        this._tooltipOpen = true;
+      });
+      chart.on("hideTip", () => {
+        this._tooltipOpen = false;
+      });
+      chart.on("globalout", () => {
+        this._tooltipOpen = false;
+      });
+    } catch {
+      // older/odd instances: keep_tooltip simply does nothing
+    }
+  }
+
+  /** touch_emphasis "hold": clear any highlight when the finger lifts or the page scrolls. */
+  private _wireHoldEmphasis(el: HTMLElement): void {
+    if (this._holdWiredEl === el) return;
+    this._holdWiredEl = el;
+    const clear = () => {
+      if (this._holdTimer !== undefined) clearTimeout(this._holdTimer);
+      this._holdTimer = undefined;
+      if (this._liveOptions().touchEmphasis !== "hold" || !this._chart) return;
+      try {
+        this._chart.dispatchAction({ type: "downplay" });
+      } catch {
+        // ignore
+      }
+    };
+    const clearSoon = () => setTimeout(clear, 0);
+    el.addEventListener(
+      "touchstart",
+      () => {
+        if (this._holdTimer !== undefined) clearTimeout(this._holdTimer);
+        this._holdTimer = setTimeout(clear, HOLD_EMPHASIS_MAX_MS);
+      },
+      { passive: true },
+    );
+    el.addEventListener("touchend", clearSoon, { passive: true });
+    el.addEventListener("touchcancel", clearSoon, { passive: true });
+    window.addEventListener("scroll", clearSoon, { passive: true, capture: true });
   }
 
   private _lastOptionKey(): string | undefined {
@@ -147,7 +225,10 @@ export class EchartsRawCard extends LitElement {
     if (this._chartHasOption || !this._chart) return;
     if (!this._liveOptions().cacheLastChart) return;
 
-    const cached = loadLastOption(browserStorage(), this._lastOptionKey());
+    const cached = loadLastOption(
+      browserStorage(this._liveOptions().cacheStorage),
+      this._lastOptionKey(),
+    );
     if (!cached) return;
 
     try {
@@ -343,6 +424,8 @@ export class EchartsRawCard extends LitElement {
     this._echartsTheme = this._desiredEchartsTheme(this.hass);
     this._chartRenderer = this._config?.renderer ?? "canvas";
     this._chart = initChart(el, this._echartsTheme, this._chartRenderer);
+    this._wireChart(this._chart);
+    this._wireHoldEmphasis(el);
     this._chartHasOption = false;
   }
 
@@ -649,10 +732,35 @@ export class EchartsRawCard extends LitElement {
         ? { replaceMerge: ["series"], lazyUpdate: true }
         : { notMerge: true, lazyUpdate: true };
 
-      this._chart.setOption(option, opts);
+      // keep_tooltip: remember an open tooltip before the update may close it
+      const reopenAt =
+        live.keepTooltip && mergeUpdate && this._tooltipOpen ? this._lastPointer : undefined;
+
+      const finalOption = live.touchEmphasis === "off" ? withEmphasisDisabled(option) : option;
+      this._chart.setOption(finalOption, opts);
       this._chartHasOption = true;
       this._forceFullOption = false;
-      if (live.cacheLastChart) saveLastOption(browserStorage(), this._lastOptionKey(), option);
+      if (live.cacheLastChart) {
+        saveLastOption(
+          browserStorage(live.cacheStorage),
+          this._lastOptionKey(),
+          finalOption,
+          live.cacheMaxChars,
+        );
+      }
+      if (reopenAt) {
+        const chart = this._chart;
+        // after the lazy update has rendered; showTip by position picks the point
+        // now under the pointer, i.e. the same time/category with fresh values
+        setTimeout(() => {
+          if (chart !== this._chart || chart.isDisposed()) return;
+          try {
+            chart.dispatchAction({ type: "showTip", x: reopenAt.x, y: reopenAt.y });
+          } catch {
+            // ignore
+          }
+        }, 50);
+      }
       snapshotFingerprints(this.hass, this._watchedEntities, this._lastFingerprints);
 
       // Resize once after setting option (helps when HA lays out late)

@@ -4,7 +4,7 @@ import { normalizeEntitySpec, parseTime } from "../tokens/entity";
 import { coerceHistoryPointNumber } from "../tokens/transforms";
 import type { HistoryStateLike } from "./decode";
 import { histAttributes, histEntityId, histState, histTimestampMs } from "./decode";
-import { downsample } from "./downsample";
+import { downsample, roundPoints } from "./downsample";
 
 export function historyCacheKey(
   spec: HistoryGenerator["$history"],
@@ -12,7 +12,9 @@ export function historyCacheKey(
   endMs: number,
 ): string {
   const ids = (spec.entities ?? []).map((e) => normalizeEntitySpec(e).id).join(",");
-  const sample = spec.sample ? `${spec.sample.max_points}:${spec.sample.method ?? "mean"}` : "";
+  const sample = spec.sample
+    ? `${spec.sample.max_points}:${spec.sample.method ?? "mean"}:${spec.sample.round ?? ""}`
+    : "";
   const overrides = spec.series_overrides ? JSON.stringify(spec.series_overrides) : "";
   const minimal = spec.minimal_response ? "1" : "0";
   return [
@@ -163,10 +165,9 @@ export async function fetchHistory({
   if (spec.sample?.max_points && spec.sample.max_points > 1) {
     const method = spec.sample.method ?? "mean";
     for (const id of entityIds) {
-      perEntity[id] = downsample(
-        perEntity[id] as Array<[number, unknown]>,
-        spec.sample.max_points,
-        method,
+      perEntity[id] = roundPoints(
+        downsample(perEntity[id] as Array<[number, unknown]>, spec.sample.max_points, method),
+        spec.sample.round,
       ) as Array<[number, number]>;
     }
   }

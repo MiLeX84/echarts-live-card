@@ -12,6 +12,11 @@ Fork of [rsr5/lovelace-echarts-raw-card](https://github.com/rsr5/lovelace-echart
 | Detach | Chart kept on `disconnectedCallback`, disposed after 10 min detached (`keep_chart_on_detach`) | `disconnectedCallback`, `connectedCallback` |
 | Snapshot | Last resolved option saved to `localStorage`, redrawn without animation before fresh data (`cache_last_chart`, `cache_key`) | `src/card/last-option-cache.ts`, `_restoreLastOption`, `_applyOptionAsync` |
 | Refresh | `replaceMerge: ["series"]` once the instance shows the current config (`update_mode`) | `_applyOptionAsync` |
+| Tooltip | Open tooltip re-shown at the same pointer position after a merge refresh (`keep_tooltip`, upstream issue #2) | `_wireChart`, `_applyOptionAsync` |
+| Touch | `touch_emphasis: hold \| off \| default` | `src/card/interaction.ts`, `_wireHoldEmphasis` |
+| Sampling | `sample.round` rounds after averaging | `src/history/downsample.ts` (`roundPoints`), `src/history/fetch.ts` |
+| Cache | `cache_max_kb`, `cache_storage: local \| session` | `src/card/interaction.ts`, `src/card/last-option-cache.ts` |
+| Source maps | Release builds use hidden source maps; `.map` attached to the release (upstream issue #1) | `vite.config.ts`, `release.yml` |
 | Statistics | `units` passed to `recorder/statistics_during_period`, part of the cache key | `src/statistics/fetch.ts`, `src/types.ts` |
 | Release | Version-driven: push to `main` publishes `v<version>`, push to `beta/**` a pre-release; `echarts-live-card.js` attached | `.github/workflows/release.yml` |
 | `dist/` | Not committed; HACS installs the release asset | `.gitignore` |

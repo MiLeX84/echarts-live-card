@@ -1,3 +1,20 @@
+/**
+ * Round the value of each [ts, value] point to `decimals` places (0–10).
+ * Non-numeric values are left as they are. Returns the input when decimals is invalid.
+ */
+export function roundPoints(
+  points: Array<[number, unknown]>,
+  decimals: unknown,
+): Array<[number, unknown]> {
+  if (typeof decimals !== "number" || !Number.isInteger(decimals)) return points;
+  if (decimals < 0 || decimals > 10) return points;
+  const factor = 10 ** decimals;
+  return points.map(([t, v]) => {
+    const n = typeof v === "number" ? v : Number.NaN;
+    return Number.isFinite(n) ? [t, Math.round(n * factor) / factor] : [t, v];
+  });
+}
+
 export function downsample(
   points: Array<[number, unknown]>,
   maxPoints: number,
