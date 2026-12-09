@@ -1,6 +1,6 @@
   # AGENTS.md
 
-> **Agent guide for lovelace-echarts-raw-card**  
+> **Agent guide for echarts-live-card** (fork of lovelace-echarts-raw-card; see FORK.md)  
 > A Home Assistant Lovelace card that renders Apache ECharts with entity binding, history queries, statistics aggregation, and dark-mode support.
 
 ---
@@ -42,10 +42,10 @@ npm run format:check  # Prettier check (CI)
 
 ### Build
 ```bash
-npm run build         # Production build → dist/echarts-raw-card.js
+npm run build         # Production build → dist/echarts-live-card.js
 ```
 
-Build produces a **single-file** JS module (`dist/echarts-raw-card.js`) with inline source maps. The build is minified in CI (`BUILD_MODE=production` or `CI=true`), but NOT minified in local dev builds for debugging.
+Build produces a **single-file** JS module (`dist/echarts-live-card.js`) with inline source maps. The build is minified in CI (`BUILD_MODE=production` or `CI=true`), but NOT minified in local dev builds for debugging.
 
 ---
 
@@ -331,7 +331,7 @@ Managed in `echarts/instance.ts`:
 - Single-file output (`inlineDynamicImports: true`)
 - Source maps always included
 - Minify only in CI/production (`BUILD_MODE=production` or `CI=true`)
-- Output: `dist/echarts-raw-card.js`
+- Output: `dist/echarts-live-card.js`
 
 **Why single-file?**
 Home Assistant prefers single-file JS modules for Lovelace cards. Vite's `inlineDynamicImports` ensures all dependencies (ECharts, Lit) are bundled into one file.
@@ -376,7 +376,7 @@ option:
 
 1. **Whitespace matters in edits**: Always view file first, copy EXACT text including spaces/tabs/newlines. Include 3-5 lines of context.
 
-2. **Build output is single-file**: Don't be surprised by large `dist/echarts-raw-card.js` – ECharts is fully bundled.
+2. **Build output is single-file**: Don't be surprised by large `dist/echarts-live-card.js` – ECharts is fully bundled.
 
 3. **History time ranges must be finite**: Invalid `start`/`end` will throw. Card catches and downgrades to warning.
 

@@ -1,10 +1,16 @@
-# ECharts Raw Card (Lovelace)
+# ECharts Live Card (Home Assistant)
 
-[![CI](https://github.com/rsr5/lovelace-echarts-raw-card/actions/workflows/ci.yml/badge.svg)](https://github.com/rsr5/lovelace-echarts-raw-card/actions/workflows/ci.yml)
+[![CI](https://github.com/MiLeX84/echarts-live-card/actions/workflows/ci.yml/badge.svg)](https://github.com/MiLeX84/echarts-live-card/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![HACS](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz)
 
-A **power-user Home Assistant Lovelace card** that renders **raw Apache ECharts options**, with **native Home Assistant entity binding**, **history queries**, **statistics aggregation**, **transforms**, and **automatic dark-mode support**.
+> **Fork of [rsr5/lovelace-echarts-raw-card](https://github.com/rsr5/lovelace-echarts-raw-card)** by Robin Ridler.
+> Same raw-ECharts card and the same token system (`$entity`, `$data`, `$history`, `$statistics`),
+> plus **live, never-blank rendering**: no loading overlay, the chart survives view switches, the
+> last chart is drawn instantly on reload, and refreshes only swap the data. See
+> [Live options](#live-options) and [FORK.md](FORK.md).
+
+A **power-user Home Assistant dashboard card** that renders **raw Apache ECharts options**, with **native Home Assistant entity binding**, **history queries**, **statistics aggregation**, **transforms**, and **automatic dark-mode support**.
 
 Unlike most chart cards, this one does **not** invent a DSL for charts — you write **real ECharts `option` objects**, and this card resolves Home Assistant data into them.
 
@@ -13,7 +19,7 @@ Unlike most chart cards, this one does **not** invent a DSL for charts — you w
 </p>
 
 <p align="center">
-  <a href="https://rsr5.github.io/lovelace-echarts-raw-card/">📖 Full Documentation &amp; Examples</a> ·
+  <a href="https://rsr5.github.io/lovelace-echarts-raw-card/">📖 Upstream documentation &amp; examples (use <code>custom:echarts-live-card</code>)</a> ·
   <a href="https://echarts.apache.org/examples/">ECharts Gallery ↗</a>
 </p>
 
@@ -31,6 +37,9 @@ Unlike most chart cards, this one does **not** invent a DSL for charts — you w
 - ✅ Efficient LRU caching + throttling for history queries
 - ✅ Automatic dark/light mode switching (uses ECharts `dark` theme)
 - ✅ Canvas or SVG renderer
+- ✅ **Never blank:** no loading overlay, chart kept on view switch, last chart cached per browser
+- ✅ **Smooth refreshes:** updates replace only the series data
+- ✅ `$statistics` unit conversion (`units: { energy: kWh }`)
 - ✅ Zero external dependencies beyond ECharts
 
 ---
@@ -41,23 +50,28 @@ Requires Home Assistant **2023.8+**.
 
 1. Open the **HACS** panel in Home Assistant
 2. Open the **⋮** menu (top right) → **Custom repositories**
-3. Add `https://github.com/rsr5/lovelace-echarts-raw-card` — Type: **Dashboard**
-4. Search for **ECharts Raw Card** and download it
+3. Add `https://github.com/MiLeX84/echarts-live-card` — Type: **Dashboard**
+4. Search for **ECharts Live Card** and download it
 
 If your dashboards are managed in the UI (storage mode — the default), HACS registers the
 resource automatically and you're done. For YAML-mode dashboards, add it manually under
 **Settings → Dashboards → Resources**:
 
 ```yaml
-url: /hacsfiles/lovelace-echarts-raw-card/echarts-raw-card.js
+url: /hacsfiles/echarts-live-card/echarts-live-card.js
 type: module
 ```
 
 ### Manual installation
 
-Download `echarts-raw-card.js` from the
-[Releases](https://github.com/rsr5/lovelace-echarts-raw-card/releases) page, copy it to
-`/config/www/`, and add `/local/echarts-raw-card.js` as a JavaScript module resource.
+Download `echarts-live-card.js` from the
+[Releases](https://github.com/MiLeX84/echarts-live-card/releases) page, copy it to
+`/config/www/`, and add `/local/echarts-live-card.js` as a JavaScript module resource.
+
+### Moving from ECharts Raw Card
+
+Change `type: custom:echarts-live-card` to `type: custom:echarts-live-card`. Everything else in the
+card config stays the same. Both cards can be installed side by side while you migrate.
 
 ---
 
@@ -85,7 +99,7 @@ Download `echarts-raw-card.js` from the
 ## Quick Start
 
 ```yaml
-type: custom:echarts-raw-card
+type: custom:echarts-live-card
 title: Weekly Example
 height: 320px
 option:
@@ -109,7 +123,7 @@ Add `debug` at the **top level of the card config** (a sibling of `option`, not 
 ### Quick enable
 
 ```yaml
-type: custom:echarts-raw-card
+type: custom:echarts-live-card
 debug: true
 option:
   ...
@@ -118,7 +132,7 @@ option:
 ### Fine-grained debug
 
 ```yaml
-type: custom:echarts-raw-card
+type: custom:echarts-live-card
 debug:
   show_resolved_option: true
   log_resolved_option: true
@@ -379,6 +393,51 @@ option:
 
 ---
 
+## Live options
+
+Top-level card options (next to `option`). The defaults give the "never blank" behaviour; each can
+be switched back to the original ECharts Raw Card behaviour.
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `show_loading` | `false` | Show the dimmed "Loading…" overlay while `$history`/`$statistics` load. |
+| `keep_chart_on_detach` | `true` | Keep the chart when the card is detached (view or tab switch) and reuse it on return. A chart that stays detached for 10 minutes is disposed. |
+| `cache_last_chart` | `true` | Store the last resolved option in `localStorage` (max 400 kB per card) and draw it without animation as soon as the card loads, before fresh data arrives. |
+| `cache_key` | _(hash of `option`)_ | Explicit storage key, e.g. to keep the snapshot when you edit the card. |
+| `update_mode` | `merge` | `merge`: refreshes replace only `series` (`replaceMerge`), so the chart does not redraw from scratch. `replace`: full `setOption` every time. |
+
+```yaml
+type: custom:echarts-live-card
+show_loading: false
+keep_chart_on_detach: true
+cache_last_chart: true
+update_mode: merge
+option:
+  series:
+    - type: line
+      data:
+        $history:
+          entities: [sensor.house_power]
+          hours: 24
+```
+
+The cached snapshot lives only in the browser that drew the chart. A changed `option` gets a new
+key, so an edited card never shows a stale layout.
+
+`$statistics` also accepts `units`, passed straight to Home Assistant's
+`recorder/statistics_during_period` for conversion:
+
+```yaml
+$statistics:
+  entities: [sensor.solar_energy_total]
+  period: month
+  stat_type: change
+  units:
+    energy: kWh
+```
+
+---
+
 ## Caching & Performance
 
 - History requests are cached (`cache_seconds`, default 30s)
@@ -447,5 +506,6 @@ resolved option, or see the
 
 ## License
 
-MIT  
-Copyright © 2026 Robin Ridler
+MIT
+Copyright © 2026 Robin Ridler (original ECharts Raw Card)
+Copyright © 2026 MiLeX84 (echarts-live-card changes)
