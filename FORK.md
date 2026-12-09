@@ -37,3 +37,9 @@ Then PR `sync-upstream` into `main` and tag a new version.
 2. Merge to `main`.
 3. Tag: `git tag v1.2.0 && git push origin v1.2.0`. Tags with a `-` (e.g. `v1.2.0-beta.1`) become
    pre-releases, which HACS only offers when "Show beta versions" is on.
+
+## Notes
+
+- If a merge to `main` does not start the Release workflow (GitHub sometimes skips the first run of
+  a newly added workflow), any further push to `main`, or "Run workflow" on the Release workflow in
+  the Actions tab, publishes the missing release. The workflow skips versions that already exist.
