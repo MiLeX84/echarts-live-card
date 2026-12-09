@@ -46,7 +46,18 @@ export function statisticsCacheKey(
     spec.series_type ?? "",
     JSON.stringify(spec.series_overrides ?? {}),
     spec.name_from ?? "friendly_name",
+    JSON.stringify(validUnits(spec.units) ?? {}),
   ].join("|");
+}
+
+/** Keep only string→string pairs; undefined when nothing usable remains. */
+export function validUnits(units: unknown): Record<string, string> | undefined {
+  if (!units || typeof units !== "object" || Array.isArray(units)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(units as Record<string, unknown>)) {
+    if (typeof v === "string" && v !== "") out[k] = v;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 /* ------------------------------------------------------------------
@@ -102,6 +113,7 @@ export async function fetchStatistics({
     );
   }
 
+  const units = validUnits(spec.units);
   const response = await hass.callWS<StatisticsResponse>({
     type: "recorder/statistics_during_period",
     start_time: startIso,
@@ -109,6 +121,7 @@ export async function fetchStatistics({
     statistic_ids: entityIds,
     period,
     types: [statType],
+    ...(units ? { units } : {}),
   });
 
   // Build display name map

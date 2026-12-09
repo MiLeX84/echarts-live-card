@@ -6,6 +6,28 @@ export type EchartsRawCardConfig = LovelaceCardConfig & {
   height?: string;
   renderer?: "canvas" | "svg";
   title?: string;
+
+  /* Rendering options (all opt-in; defaults keep the 1.0.x behaviour) */
+
+  /** Show the "Loading…" overlay while history/statistics load. Default true. */
+  show_loading?: boolean;
+  /** Keep the chart instance when the card is detached (view switch). Default false. */
+  keep_chart_on_detach?: boolean;
+  /** Draw the last chart from localStorage instantly on load. Default false. */
+  cache_last_chart?: boolean;
+  /** Optional explicit localStorage key for cache_last_chart. */
+  cache_key?: string;
+  /** Size limit per cached chart in kB. Default 400. */
+  cache_max_kb?: number;
+  /** "local" (survives app restarts, default) or "session" (this tab only). */
+  cache_storage?: "local" | "session";
+  /** Re-open an open tooltip at the same spot after a data refresh. Default false. */
+  keep_tooltip?: boolean;
+  /** Touch highlight: "hold" = only while touching, "off" = never, "default" = ECharts. */
+  touch_emphasis?: "default" | "hold" | "off";
+  /** "merge": refreshes replace series only; "replace": full setOption. Default "replace". */
+  update_mode?: "merge" | "replace";
+
   debug?:
     | boolean
     | {
@@ -107,7 +129,8 @@ export type HistoryGenerator = {
     series_type?: "line" | "bar" | "scatter"; // default "line"
     show_symbol?: boolean; // default false
 
-    sample?: { max_points: number; method?: "mean" | "last" };
+    /** Downsampling. `round`: decimals applied after averaging (e.g. 1). */
+    sample?: { max_points: number; method?: "mean" | "last"; round?: number };
 
     cache_seconds?: number;
 
@@ -155,6 +178,12 @@ export type StatisticsGenerator = {
 
     /** Cache TTL — default 300 (5 min, statistics don't change fast) */
     cache_seconds?: number;
+
+    /**
+     * Unit conversion done by Home Assistant, passed straight to
+     * recorder/statistics_during_period, e.g. `{ energy: "kWh" }`.
+     */
+    units?: Record<string, string>;
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ECharts series options are open-ended
     series_overrides?: Record<string, Record<string, any>>;
