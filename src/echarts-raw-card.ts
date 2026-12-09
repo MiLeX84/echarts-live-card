@@ -22,6 +22,15 @@ import {
 } from "./echarts/instance";
 
 import { shouldUpdateForHassChange, snapshotFingerprints } from "./card/watched";
+import {
+  browserStorage,
+  lastOptionStorageKey,
+  loadLastOption,
+  saveLastOption,
+} from "./card/last-option-cache";
+
+/** How long a detached chart is kept before it is disposed (keep_chart_on_detach). */
+const DETACHED_DISPOSE_MS = 10 * 60 * 1000;
 
 /* ------------------------------------------------------------------
  * Guards + helpers
@@ -82,6 +91,12 @@ export class EchartsRawCard extends LitElement {
   // track current ECharts theme ("dark" | undefined)
   private _echartsTheme: string | undefined;
 
+  // next setOption must replace everything (new config / explicit cache key)
+  private _forceFullOption = true;
+
+  // pending dispose of a chart kept alive while detached
+  private _detachedDisposeTimer?: ReturnType<typeof setTimeout>;
+
   public setConfig(config: LovelaceCardConfig): void {
     if (!config) throw new Error("Invalid configuration");
     if (!("option" in config)) throw new Error("Missing required `option`");
@@ -100,6 +115,67 @@ export class EchartsRawCard extends LitElement {
 
     // ensure theme is re-evaluated after config changes
     this._echartsTheme = undefined;
+
+    this._forceFullOption = true;
+  }
+
+  /** Effective live options with their defaults. */
+  private _liveOptions(): {
+    showLoading: boolean;
+    keepChartOnDetach: boolean;
+    cacheLastChart: boolean;
+    updateMode: "merge" | "replace";
+  } {
+    const cfg = this._config;
+    return {
+      showLoading: cfg?.show_loading === true,
+      keepChartOnDetach: cfg?.keep_chart_on_detach !== false,
+      cacheLastChart: cfg?.cache_last_chart !== false,
+      updateMode: cfg?.update_mode === "replace" ? "replace" : "merge",
+    };
+  }
+
+  private _lastOptionKey(): string | undefined {
+    return lastOptionStorageKey(this._config?.option, this._config?.cache_key);
+  }
+
+  /**
+   * Draw the last cached chart (no animation) on a chart instance that has no
+   * option yet, so the card never shows an empty tile while data loads.
+   */
+  private _restoreLastOption(): void {
+    if (this._chartHasOption || !this._chart) return;
+    if (!this._liveOptions().cacheLastChart) return;
+
+    const cached = loadLastOption(browserStorage(), this._lastOptionKey());
+    if (!cached) return;
+
+    try {
+      const animation = typeof cached.animation === "boolean" ? cached.animation : true;
+      this._chart.setOption({ ...cached, animation: false } as unknown as EChartsOption, {
+        notMerge: true,
+      });
+      this._chart.setOption({ animation });
+      this._chartHasOption = true;
+      // A hash-derived key guarantees the snapshot came from this exact config,
+      // so the first fresh update can merge into it. An explicit cache_key does not.
+      this._forceFullOption = Boolean(this._config?.cache_key);
+    } catch {
+      // ignore: a broken snapshot must never block the real render
+    }
+  }
+
+  private _clearDetachedDisposeTimer(): void {
+    if (this._detachedDisposeTimer !== undefined) {
+      clearTimeout(this._detachedDisposeTimer);
+      this._detachedDisposeTimer = undefined;
+    }
+  }
+
+  private _disposeChartNow(): void {
+    disposeChart(this._chart);
+    this._chart = undefined;
+    this._chartHasOption = false;
   }
 
   private _configuredHeightPx(): number {
@@ -178,9 +254,17 @@ export class EchartsRawCard extends LitElement {
     this._resizeObserver?.disconnect();
     this._resizeObserver = undefined;
 
-    disposeChart(this._chart);
-    this._chart = undefined;
-    this._chartHasOption = false;
+    this._clearDetachedDisposeTimer();
+    if (this._liveOptions().keepChartOnDetach && this._chart) {
+      // Keep the drawn chart so a view switch back shows it immediately.
+      // Dispose later if the card never comes back (removed for good).
+      this._detachedDisposeTimer = setTimeout(() => {
+        this._detachedDisposeTimer = undefined;
+        if (!this._isConnected) this._disposeChartNow();
+      }, DETACHED_DISPOSE_MS);
+    } else {
+      this._disposeChartNow();
+    }
 
     this._runId++;
   }
@@ -188,6 +272,7 @@ export class EchartsRawCard extends LitElement {
   connectedCallback(): void {
     super.connectedCallback();
     this._isConnected = true;
+    this._clearDetachedDisposeTimer();
 
     // HA moves card elements in the DOM (masonry column shuffles, view/dashboard
     // switches), which runs disconnectedCallback → connectedCallback on the SAME
@@ -327,7 +412,10 @@ export class EchartsRawCard extends LitElement {
     // Apply the option only when this chart instance doesn't have one yet
     // (fresh init, or recreated after teardown) — never on plain resizes,
     // which would restart animations and re-resolve tokens needlessly.
-    if (!this._chartHasOption && this._config?.option) this._applyOption();
+    if (!this._chartHasOption && this._config?.option) {
+      this._restoreLastOption();
+      this._applyOption();
+    }
   }
 
   protected firstUpdated(): void {
@@ -355,6 +443,7 @@ export class EchartsRawCard extends LitElement {
         this._ensureChart();
       }
 
+      this._restoreLastOption();
       this._applyOption();
       return;
     }
@@ -364,6 +453,7 @@ export class EchartsRawCard extends LitElement {
       const nextTheme = this._desiredEchartsTheme(this.hass);
       if (nextTheme !== this._echartsTheme) {
         this._recreateChartForTheme();
+        this._restoreLastOption();
         this._applyOption();
         return;
       }
@@ -550,10 +640,19 @@ export class EchartsRawCard extends LitElement {
         this._debugResolvedOptionText = undefined;
       }
 
-      const opts: SetOptionOpts = { notMerge: true, lazyUpdate: true };
+      // "merge": once this instance shows the current config, a refresh only
+      // swaps the series data — no full redraw, no re-animation from zero.
+      const live = this._liveOptions();
+      const mergeUpdate =
+        live.updateMode === "merge" && this._chartHasOption && !this._forceFullOption;
+      const opts: SetOptionOpts = mergeUpdate
+        ? { replaceMerge: ["series"], lazyUpdate: true }
+        : { notMerge: true, lazyUpdate: true };
 
       this._chart.setOption(option, opts);
       this._chartHasOption = true;
+      this._forceFullOption = false;
+      if (live.cacheLastChart) saveLastOption(browserStorage(), this._lastOptionKey(), option);
       snapshotFingerprints(this.hass, this._watchedEntities, this._lastFingerprints);
 
       // Resize once after setting option (helps when HA lays out late)
@@ -603,7 +702,7 @@ export class EchartsRawCard extends LitElement {
 
         <div class="wrap" style="height: ${this._config.height ?? "300px"}">
           <div class="echarts-container"></div>
-          ${this._loading
+          ${this._loading && this._liveOptions().showLoading
             ? html`
                 <div class="loading">
                   <div class="spinner"></div>
@@ -780,12 +879,13 @@ export class EchartsRawCard extends LitElement {
 }
 
 // Register element (no decorators)
-if (!customElements.get("echarts-raw-card")) {
-  customElements.define("echarts-raw-card", EchartsRawCard);
+export const CARD_TAG = "echarts-live-card";
+if (!customElements.get(CARD_TAG)) {
+  customElements.define(CARD_TAG, EchartsRawCard);
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    "echarts-raw-card": EchartsRawCard;
+    "echarts-live-card": EchartsRawCard;
   }
 }

@@ -6,6 +6,20 @@ export type EchartsRawCardConfig = LovelaceCardConfig & {
   height?: string;
   renderer?: "canvas" | "svg";
   title?: string;
+
+  /* echarts-live-card options ------------------------------------- */
+
+  /** Show the "Loading…" overlay while history/statistics load. Default false. */
+  show_loading?: boolean;
+  /** Keep the chart instance when the card is detached (view switch). Default true. */
+  keep_chart_on_detach?: boolean;
+  /** Draw the last chart from localStorage instantly on load. Default true. */
+  cache_last_chart?: boolean;
+  /** Optional explicit localStorage key for cache_last_chart. */
+  cache_key?: string;
+  /** "merge": refreshes replace series only; "replace": full setOption. Default "merge". */
+  update_mode?: "merge" | "replace";
+
   debug?:
     | boolean
     | {
@@ -155,6 +169,12 @@ export type StatisticsGenerator = {
 
     /** Cache TTL — default 300 (5 min, statistics don't change fast) */
     cache_seconds?: number;
+
+    /**
+     * Unit conversion done by Home Assistant, passed straight to
+     * recorder/statistics_during_period, e.g. `{ energy: "kWh" }`.
+     */
+    units?: Record<string, string>;
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ECharts series options are open-ended
     series_overrides?: Record<string, Record<string, any>>;

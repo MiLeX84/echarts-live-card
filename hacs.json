@@ -1,11 +1,7 @@
 {
-  "name": "ECharts Raw Card",
-  "description": "Full Apache ECharts in Lovelace — write raw chart options with live entity binding, history queries, transforms, and automatic dark mode. No DSL, no limits.",
+  "name": "ECharts Live Card",
+  "filename": "echarts-live-card.js",
   "content_in_root": false,
   "render_readme": true,
-  "domains": [
-    "lovelace"
-  ],
-  "homeassistant": "2023.8.0",
-  "iot_class": "Local Push"
+  "homeassistant": "2023.8.0"
 }

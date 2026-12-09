@@ -47,7 +47,7 @@ export default defineConfig({
     lib: {
       entry: "src/index.ts",
       formats: ["es"],
-      fileName: () => "echarts-raw-card.js",
+      fileName: () => "echarts-live-card.js",
     },
 
     rollupOptions: {

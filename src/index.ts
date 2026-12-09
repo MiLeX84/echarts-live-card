@@ -1,8 +1,8 @@
-import "./echarts-raw-card";
+import { CARD_TAG } from "./echarts-raw-card";
 
 // Console banner (similar vibe to other HA custom cards)
 (() => {
-  const name = "ECharts Raw Card";
+  const name = "ECharts Live Card";
   // injected from package.json at build time (vite.config.ts `define`)
   const version = typeof __CARD_VERSION__ !== "undefined" ? __CARD_VERSION__ : "dev";
   const badgeStyle =
@@ -24,7 +24,9 @@ import "./echarts-raw-card";
 (window as any).customCards = (window as any).customCards || [];
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- HA global window.customCards is untyped
 (window as any).customCards.push({
-  type: "echarts-raw-card",
-  name: "ECharts Raw Card",
-  description: "Render raw Apache ECharts option objects in Lovelace.",
+  type: CARD_TAG,
+  name: "ECharts Live Card",
+  description:
+    "Raw Apache ECharts options with live Home Assistant data — no loading overlay, no blank tiles.",
+  documentationURL: "https://github.com/MiLeX84/echarts-live-card",
 });
