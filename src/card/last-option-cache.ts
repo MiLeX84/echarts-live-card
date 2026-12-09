@@ -85,10 +85,14 @@ export function saveLastOption(
   }
 }
 
-/** window.localStorage, or undefined where it is blocked (private mode, sandbox). */
-export function browserStorage(): StorageLike | undefined {
+/**
+ * window.localStorage (default) or window.sessionStorage, or undefined where
+ * storage is blocked (private mode, sandbox).
+ */
+export function browserStorage(kind: "local" | "session" = "local"): StorageLike | undefined {
   try {
-    return typeof window !== "undefined" ? window.localStorage : undefined;
+    if (typeof window === "undefined") return undefined;
+    return kind === "session" ? window.sessionStorage : window.localStorage;
   } catch {
     return undefined;
   }

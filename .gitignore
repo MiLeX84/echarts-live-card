@@ -6,4 +6,5 @@ PLAN.md
 CODE_REVIEW.md
 DEMO_PLAN.md
 FUTURE_PLANS.md
-examplesdist/
+examples
+dist/

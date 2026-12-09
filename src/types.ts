@@ -17,6 +17,14 @@ export type EchartsRawCardConfig = LovelaceCardConfig & {
   cache_last_chart?: boolean;
   /** Optional explicit localStorage key for cache_last_chart. */
   cache_key?: string;
+  /** Size limit per cached chart in kB. Default 400. */
+  cache_max_kb?: number;
+  /** "local" (survives app restarts, default) or "session" (this tab only). */
+  cache_storage?: "local" | "session";
+  /** Re-open an open tooltip at the same spot after a data refresh. Default true. */
+  keep_tooltip?: boolean;
+  /** Touch highlight: "hold" = only while touching, "off" = never, "default" = ECharts. */
+  touch_emphasis?: "default" | "hold" | "off";
   /** "merge": refreshes replace series only; "replace": full setOption. Default "merge". */
   update_mode?: "merge" | "replace";
 
@@ -121,7 +129,8 @@ export type HistoryGenerator = {
     series_type?: "line" | "bar" | "scatter"; // default "line"
     show_symbol?: boolean; // default false
 
-    sample?: { max_points: number; method?: "mean" | "last" };
+    /** Downsampling. `round`: decimals applied after averaging (e.g. 1). */
+    sample?: { max_points: number; method?: "mean" | "last"; round?: number };
 
     cache_seconds?: number;
 

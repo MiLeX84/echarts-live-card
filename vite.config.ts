@@ -35,8 +35,10 @@ export default defineConfig({
     // HA + modern browsers are fine with this
     target: "es2022",
 
-    // Source maps always (readable stack traces)
-    sourcemap: true,
+    // Source maps always built. Release builds use "hidden": the .map is produced
+    // (attached to the GitHub release) but the .js has no sourceMappingURL, so
+    // browsers don't request a file HACS never installs (upstream issue #1).
+    sourcemap: isProd ? "hidden" : true,
 
     // Minify in production (CI / BUILD_MODE=production), skip for local dev debugging
     minify: isProd ? "esbuild" : false,

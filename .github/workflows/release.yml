@@ -74,6 +74,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${{ steps.tag.outputs.tag }}" dist/echarts-live-card.js \
+          gh release create "${{ steps.tag.outputs.tag }}" dist/echarts-live-card.js dist/echarts-live-card.js.map \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "${{ steps.tag.outputs.tag }}" --generate-notes ${{ steps.tag.outputs.pre }}
