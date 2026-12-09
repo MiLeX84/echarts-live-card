@@ -13,7 +13,7 @@ Fork of [rsr5/lovelace-echarts-raw-card](https://github.com/rsr5/lovelace-echart
 | Snapshot | Last resolved option saved to `localStorage`, redrawn without animation before fresh data (`cache_last_chart`, `cache_key`) | `src/card/last-option-cache.ts`, `_restoreLastOption`, `_applyOptionAsync` |
 | Refresh | `replaceMerge: ["series"]` once the instance shows the current config (`update_mode`) | `_applyOptionAsync` |
 | Statistics | `units` passed to `recorder/statistics_during_period`, part of the cache key | `src/statistics/fetch.ts`, `src/types.ts` |
-| Release | Tag `v*` builds and attaches `echarts-live-card.js` to a GitHub release | `.github/workflows/release.yml` |
+| Release | Version-driven: push to `main` publishes `v<version>`, push to `beta/**` a pre-release; `echarts-live-card.js` attached | `.github/workflows/release.yml` |
 | `dist/` | Not committed; HACS installs the release asset | `.gitignore` |
 
 Source file names are unchanged on purpose, so upstream commits merge with few conflicts.
@@ -34,12 +34,13 @@ Then PR `sync-upstream` into `main` and tag a new version.
 ## Releasing
 
 1. Bump `version` in `package.json` (and the root entries in `package-lock.json`).
-2. Merge to `main`.
-3. Tag: `git tag v1.2.0 && git push origin v1.2.0`. Tags with a `-` (e.g. `v1.2.0-beta.1`) become
-   pre-releases, which HACS only offers when "Show beta versions" is on.
+2. Merge to `main`. The Release workflow creates the tag `v<version>` and the GitHub release with
+   `echarts-live-card.js` attached. If that release already exists, nothing happens.
+3. To try a build first, push the branch to `beta/<anything>`: it becomes the pre-release
+   `v<version>-beta.<run>`, which HACS only offers when "Show beta versions" is on.
 
 ## Notes
 
-- If a merge to `main` does not start the Release workflow (GitHub sometimes skips the first run of
-  a newly added workflow), any further push to `main`, or "Run workflow" on the Release workflow in
-  the Actions tab, publishes the missing release. The workflow skips versions that already exist.
+- Releases are driven by the `version` in `package.json`, not by pushed tags, so they also work
+  from environments that cannot push tags. The workflow skips versions that already exist; "Run
+  workflow" on the Release workflow in the Actions tab re-runs it by hand.
