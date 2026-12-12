@@ -1,4 +1,5 @@
 import { CARD_TAG } from "./echarts-raw-card";
+import { STYLE_CARD_TAG } from "./style-card";
 
 // Console banner (similar vibe to other HA custom cards)
 (() => {
@@ -29,4 +30,12 @@ import { CARD_TAG } from "./echarts-raw-card";
   description:
     "Raw Apache ECharts options with live Home Assistant data — no loading overlay, no blank tiles.",
   documentationURL: "https://github.com/MiLeX84/echarts-live-card",
+});
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- HA global window.customCards is untyped
+(window as any).customCards.push({
+  type: STYLE_CARD_TAG,
+  name: "Live Style Card",
+  description:
+    "Wraps any card and styles it with CSS variables: frameless (no background, border, shadow) and custom --variables.",
+  documentationURL: "https://github.com/MiLeX84/echarts-live-card#live-style-card",
 });
