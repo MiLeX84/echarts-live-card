@@ -31,6 +31,8 @@ type InnerCard = HTMLElement & {
   getLayoutOptions?(): Record<string, unknown>;
   preview?: boolean;
   editMode?: boolean;
+  layout?: string;
+  isPanel?: boolean;
 };
 
 type CardHelpers = {
@@ -42,12 +44,15 @@ export class LiveStyleCard extends LitElement {
     hass: { attribute: false },
     preview: { type: Boolean },
     editMode: { attribute: false },
+    layout: { attribute: false },
     _card: { state: true },
   };
 
   public hass?: HomeAssistant;
   public preview = false;
   public editMode = false;
+  // Set by HA's hui-card ("grid" in sections views); cards such as logbook use it to fill their rows.
+  public layout?: string;
 
   private _config?: LiveStyleCardConfig;
   private _card?: InnerCard;
@@ -83,6 +88,10 @@ export class LiveStyleCard extends LitElement {
     if (this.hass) el.hass = this.hass;
     el.preview = this.preview;
     el.editMode = this.editMode;
+    if (this.layout !== undefined) {
+      el.layout = this.layout;
+      el.isPanel = this.layout === "panel";
+    }
     // HA asks a card to be rebuilt (e.g. a custom card loaded late) with ll-rebuild
     el.addEventListener(
       "ll-rebuild",
@@ -100,6 +109,10 @@ export class LiveStyleCard extends LitElement {
     if (changed.has("hass") && this.hass) this._card.hass = this.hass;
     if (changed.has("preview")) this._card.preview = this.preview;
     if (changed.has("editMode")) this._card.editMode = this.editMode;
+    if (changed.has("layout")) {
+      this._card.layout = this.layout;
+      this._card.isPanel = this.layout === "panel";
+    }
   }
 
   public async getCardSize(): Promise<number> {
