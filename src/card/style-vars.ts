@@ -8,6 +8,7 @@
  */
 
 import type { LovelaceCardConfig } from "../ha-types";
+import type { BarConfig } from "./style-templates";
 
 /** Variables applied by `frameless: true`. */
 export const FRAMELESS_VARIABLES: Readonly<Record<string, string>> = {
@@ -67,14 +68,18 @@ export function applyCardVariables(
   for (const key of Object.keys(previous)) {
     if (!(key in next)) el.style.removeProperty(key);
   }
-  for (const [key, value] of Object.entries(next)) el.style.setProperty(key, value);
+  for (const [key, value] of Object.entries(next)) {
+    if (previous[key] !== value) el.style.setProperty(key, value);
+  }
   return { ...next };
 }
 
-/** live-style-card config: the wrapped card plus frameless / variables. */
+/** live-style-card config: the wrapped card plus frameless / variables / bar. */
 export type LiveStyleCardConfig = LovelaceCardConfig &
   CardStyleConfig & {
     card: LovelaceCardConfig;
+    bar?: BarConfig;
+    template_setup?: string;
   };
 
 /** Validate a wrapper config; throws with a clear message (shown by HA as an error card). */
@@ -93,6 +98,15 @@ export function validateStyleCardConfig(config: unknown): LiveStyleCardConfig {
     (typeof c.variables !== "object" || Array.isArray(c.variables))
   ) {
     throw new Error("[live-style-card] `variables` must be a map of --name: value");
+  }
+  if (c.bar !== undefined && (!c.bar || typeof c.bar !== "object" || Array.isArray(c.bar))) {
+    throw new Error("[live-style-card] `bar` must be a map (value, color, track, opacity, ...)");
+  }
+  if (c.bar !== undefined && (c.bar as Record<string, unknown>).value === undefined) {
+    throw new Error("[live-style-card] `bar.value` is required (0-100, number or template)");
+  }
+  if (c.template_setup !== undefined && typeof c.template_setup !== "string") {
+    throw new Error("[live-style-card] `template_setup` must be a string");
   }
   return config as LiveStyleCardConfig;
 }

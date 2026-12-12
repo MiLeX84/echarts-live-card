@@ -1,4 +1,5 @@
 import { LitElement, css, html, nothing } from "lit";
+import { styleMap } from "lit/directives/style-map.js";
 import type { HomeAssistant, LovelaceCardConfig } from "./ha-types";
 import {
   applyCardVariables,
@@ -6,6 +7,14 @@ import {
   validateStyleCardConfig,
   type LiveStyleCardConfig,
 } from "./card/style-vars";
+import {
+  collectTemplates,
+  composeTemplate,
+  parseTemplateResult,
+  renderedVariables,
+  resolveBar,
+  type BarState,
+} from "./card/style-templates";
 
 /**
  * live-style-card: wraps any Lovelace card and styles it through CSS custom
@@ -19,6 +28,10 @@ import {
  *   card:
  *     type: picture-elements
  *     ...
+ *
+ * Variable values and bar fields may be Jinja templates; all of a card's
+ * templates are rendered by HA in one render_template subscription, which is
+ * open only while the card is connected (on screen).
  */
 
 export const STYLE_CARD_TAG = "live-style-card";
@@ -46,6 +59,7 @@ export class LiveStyleCard extends LitElement {
     editMode: { attribute: false },
     layout: { attribute: false },
     _card: { state: true },
+    _bar: { state: true },
   };
 
   public hass?: HomeAssistant;
@@ -58,6 +72,12 @@ export class LiveStyleCard extends LitElement {
   private _card?: InnerCard;
   private _appliedVars: Record<string, string> = {};
   private _buildId = 0;
+  private _bar?: BarState;
+  private _template?: string;
+  private _rendered: Record<string, string> = {};
+  private _unsub?: Promise<() => Promise<void>>;
+  private _subTemplate?: string;
+  private _warned = false;
 
   public static getStubConfig(): Record<string, unknown> {
     return {
@@ -70,8 +90,71 @@ export class LiveStyleCard extends LitElement {
     const cfg = validateStyleCardConfig(config);
     const innerChanged = JSON.stringify(cfg.card) !== JSON.stringify(this._config?.card);
     this._config = cfg;
-    this._appliedVars = applyCardVariables(this, cardStyleVariables(cfg), this._appliedVars);
+    const template = composeTemplate(collectTemplates(cfg), cfg.template_setup);
+    if (template !== this._template) {
+      this._template = template;
+      this._rendered = {};
+    }
+    this._applyStyle();
+    this._syncSubscription();
     if (innerChanged || !this._card) void this._build();
+  }
+
+  public connectedCallback(): void {
+    super.connectedCallback();
+    this._syncSubscription();
+  }
+
+  public disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this._unsubscribe();
+  }
+
+  /** Static variables + rendered template variables, and the bar. */
+  private _applyStyle(): void {
+    const cfg = this._config;
+    if (!cfg) return;
+    const vars = { ...cardStyleVariables(cfg), ...renderedVariables(this._rendered) };
+    this._appliedVars = applyCardVariables(this, vars, this._appliedVars);
+    const bar = resolveBar(cfg.bar, this._rendered);
+    if (JSON.stringify(bar) !== JSON.stringify(this._bar)) this._bar = bar;
+  }
+
+  /** One render_template subscription per card, only while connected and templated. */
+  private _syncSubscription(): void {
+    const want = this.isConnected && this.hass?.connection ? this._template : undefined;
+    if (want === this._subTemplate) return;
+    this._unsubscribe();
+    if (!want || !this.hass?.connection) return;
+    this._subTemplate = want;
+    this._unsub = this.hass.connection
+      .subscribeMessage<{ result?: unknown; error?: string }>(
+        (msg) => {
+          if (this._subTemplate !== want) return;
+          if (msg.error !== undefined) {
+            if (!this._warned) console.warn("[live-style-card] template error:", msg.error);
+            this._warned = true;
+            return;
+          }
+          this._rendered = parseTemplateResult(msg.result);
+          this._applyStyle();
+        },
+        { type: "render_template", template: want, strict: false, report_errors: true },
+      )
+      .catch((err: unknown) => {
+        console.warn("[live-style-card] template subscription failed:", err);
+        if (this._subTemplate === want) this._subTemplate = undefined;
+        return async () => {};
+      });
+  }
+
+  private _unsubscribe(): void {
+    const unsub = this._unsub;
+    this._unsub = undefined;
+    this._subTemplate = undefined;
+    if (unsub) {
+      void unsub.then((fn) => fn().catch(() => undefined)).catch(() => undefined);
+    }
   }
 
   private async _build(): Promise<void> {
@@ -105,6 +188,7 @@ export class LiveStyleCard extends LitElement {
   }
 
   protected updated(changed: Map<string, unknown>): void {
+    if (changed.has("hass") && this.hass && !this._subTemplate) this._syncSubscription();
     if (!this._card) return;
     if (changed.has("hass") && this.hass) this._card.hass = this.hass;
     if (changed.has("preview")) this._card.preview = this.preview;
@@ -133,16 +217,49 @@ export class LiveStyleCard extends LitElement {
   }
 
   protected render() {
-    return this._card ?? nothing;
+    const bar = this._bar;
+    if (!bar) return this._card ?? nothing;
+    return html`${this._card ?? nothing}
+      <div
+        class="bar"
+        style=${styleMap({
+          left: `${bar.inset}px`,
+          right: `${bar.inset}px`,
+          bottom: `${bar.bottom}px`,
+          height: `${bar.height}px`,
+          borderRadius: `${bar.radius}px`,
+          background: bar.track,
+        })}
+      >
+        <div
+          class="fill"
+          style=${styleMap({
+            width: `${bar.percent}%`,
+            borderRadius: `${bar.radius}px`,
+            background: bar.color,
+            opacity: String(bar.opacity),
+          })}
+        ></div>
+      </div>`;
   }
 
   static styles = css`
     :host {
       display: block;
+      position: relative;
       height: 100%;
     }
     :host > * {
       height: 100%;
+    }
+    :host > .bar {
+      position: absolute;
+      overflow: hidden;
+      pointer-events: none;
+    }
+    .fill {
+      height: 100%;
+      transition: width 0.6s ease;
     }
   `;
 }

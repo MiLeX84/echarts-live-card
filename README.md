@@ -469,14 +469,42 @@ card:
 | --- | --- | --- |
 | `card` | required | The card to wrap (any built-in or custom card). |
 | `frameless` | `false` | Sets `--ha-card-background`, `--card-background-color`, `--ha-card-border-width/-color`, `--ha-card-box-shadow` and `--ha-card-backdrop-filter` to transparent / none. |
-| `variables` | — | Extra CSS custom properties (names without `--` get it added; values with `;`, `{` or `}` are ignored). They win over `frameless`. |
+| `variables` | — | Extra CSS custom properties (names without `--` get it added; values with `;`, `{` or `}` are ignored). They win over `frameless`. A value may be a Jinja template (see below). |
+| `bar` | — | Progress bar drawn by the wrapper over the bottom of the card: `value` (0-100, required), `color` (CSS background, default `var(--primary-color)`), `track` (default `rgba(255,255,255,.10)`), `opacity` (0-1), `height` (6), `inset` (16, px from left/right), `bottom` (10), `radius` (3). `value`, `color`, `track` and `opacity` may be templates. |
+| `template_setup` | — | Jinja run once before all templates of this card (shared `{% set %}` lines). |
 
 Useful variables: `--ha-card-background`, `--ha-card-border-radius`, `--ha-card-border-width`,
 `--ha-card-border-color`, `--ha-card-box-shadow`, `--primary-background-color` (e.g. logbook date
 headers), Mushroom's `--mush-card-primary-font-size`, `--mush-card-primary-font-weight`,
 `--mush-card-secondary-font-size`, `--mush-icon-size`, `--mush-spacing`.
 
-Limits: only what a card exposes as a CSS variable can be changed (no arbitrary CSS selectors).
+### Templates
+
+Any variable value or `bar` field containing `{{ }}` or `{% %}` is rendered by Home Assistant. All
+templates of one card are combined into **one** `render_template` subscription, open only while the
+card is on screen (closed when it is hidden, e.g. inside a `conditional` card). HA re-renders only
+when an entity used in the template changes, or once a minute when it uses `now()`. A rendered value
+that is empty removes the variable, so the theme value applies again.
+
+```yaml
+type: custom:live-style-card
+template_setup: >
+  {% set offline = is_state('sensor.cooker_mode', 'unavailable') %}
+  {% set pct = states('sensor.cooker_progress') | float(0) %}
+variables:
+  --ha-card-border-color: "{{ 'rgba(255,90,90,.75)' if offline else 'rgba(255,255,255,.12)' }}"
+  --secondary-text-color: "{{ '#ff8a80' if offline else '' }}"
+bar:
+  value: "{{ pct }}"
+  color: "{{ 'linear-gradient(90deg,#2ee6c5,#3aa0ff)' }}"
+  opacity: "{{ 0.5 if offline else 1 }}"
+card:
+  type: custom:mushroom-template-card
+  primary: Cooker
+```
+
+Limits: only what a card exposes as a CSS variable can be changed (no arbitrary CSS selectors);
+templates live in `live-style-card` only (the chart card takes static `variables`).
 
 ---
 
@@ -505,7 +533,8 @@ option:
 
 - **Monthly bars:** `xAxis.minInterval: 2419200000` (28 days) stops repeated month labels.
 - **Wind rose (polar bars):** `angleAxis.startAngle: 101.25` with 16 categories puts N at the top.
-- **Heatmap tooltip:** `tooltip.formatter: "{b}<br/>{@[2]} °C"` shows the cell value.
+- **Heatmap tooltip:** `{@[2]}` is not filled in for heatmap cells; put the label and value into each
+  data item's `name` and use `tooltip.formatter: "{b}"`.
 - **Gauge marker dot:** `pointer.offsetCenter: [0, "-88%"]`, `length: "8%"` sits on the ring.
 - **Sankey on phones:** `touch_emphasis: hold` (card option) instead of `emphasis.disabled`.
 - **Sections view height:** the card reports rows from `height`; use `grid_options.rows` to override.

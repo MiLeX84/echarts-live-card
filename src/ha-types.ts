@@ -13,6 +13,12 @@ export interface HomeAssistant {
     theme?: string;
   };
   callApi?(method: string, path: string): Promise<unknown>;
+  connection?: {
+    subscribeMessage<T>(
+      callback: (message: T) => void,
+      subscribeMessage: Record<string, unknown>,
+    ): Promise<() => Promise<void>>;
+  };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- HA's callWS accepts arbitrary message shapes
   callWS?<T = unknown>(msg: Record<string, any>): Promise<T>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- HA's callService accepts arbitrary data
