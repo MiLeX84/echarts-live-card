@@ -16,7 +16,7 @@ Fork of [rsr5/lovelace-echarts-raw-card](https://github.com/rsr5/lovelace-echart
 | Touch | `touch_emphasis: hold \| off \| default` | `src/card/interaction.ts`, `_wireHoldEmphasis` |
 | Sampling | `sample.round` rounds after averaging | `src/history/downsample.ts` (`roundPoints`), `src/history/fetch.ts` |
 | Cache | `cache_max_kb`, `cache_storage: local \| session` | `src/card/interaction.ts`, `src/card/last-option-cache.ts` |
-| Styling | `live-style-card` wrapper (any card) + `frameless` / `variables` on the chart card: CSS custom properties only | `src/style-card.ts`, `src/card/style-vars.ts` |
+| Styling | `live-style-card` wrapper (any card) + `frameless` / `variables` on the chart card: CSS custom properties only; wrapper variables and its `bar` overlay can be Jinja templates (one `render_template` subscription per card, only while on screen) | `src/style-card.ts`, `src/card/style-vars.ts`, `src/card/style-templates.ts` |
 | Source maps | Release builds use hidden source maps; `.map` attached to the release (upstream issue #1) | `vite.config.ts`, `release.yml` |
 | Statistics | `units` passed to `recorder/statistics_during_period`, part of the cache key | `src/statistics/fetch.ts`, `src/types.ts` |
 | Release | Version-driven: push to `main` publishes `v<version>`, push to `beta/**` a pre-release; `echarts-live-card.js` attached | `.github/workflows/release.yml` |
