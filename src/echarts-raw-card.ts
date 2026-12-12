@@ -22,6 +22,7 @@ import {
 } from "./echarts/instance";
 
 import { shouldUpdateForHassChange, snapshotFingerprints } from "./card/watched";
+import { applyCardVariables, cardStyleVariables } from "./card/style-vars";
 import {
   browserStorage,
   lastOptionStorageKey,
@@ -112,6 +113,9 @@ export class EchartsRawCard extends LitElement {
   private _holdWiredEl?: HTMLElement;
   private _holdTimer?: ReturnType<typeof setTimeout>;
 
+  // frameless / variables currently applied to the host
+  private _appliedVars: Record<string, string> = {};
+
   public setConfig(config: LovelaceCardConfig): void {
     if (!config) throw new Error("Invalid configuration");
     if (!("option" in config)) throw new Error("Missing required `option`");
@@ -132,6 +136,13 @@ export class EchartsRawCard extends LitElement {
     this._echartsTheme = undefined;
 
     this._forceFullOption = true;
+
+    // frameless / variables: CSS custom properties on the host
+    this._appliedVars = applyCardVariables(
+      this,
+      cardStyleVariables(this._config),
+      this._appliedVars,
+    );
   }
 
   /** Effective live options with their defaults. */

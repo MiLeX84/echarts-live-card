@@ -410,6 +410,8 @@ be switched back to the original ECharts Raw Card behaviour.
 | `update_mode` | `merge` | `merge`: refreshes replace only `series` (`replaceMerge`), so the chart does not redraw from scratch. `replace`: full `setOption` every time. |
 | `keep_tooltip` | `true` | An open tooltip stays open through a data refresh and shows the new values (it is re-opened at the same pointer position, i.e. the same time/category). |
 | `touch_emphasis` | `default` | `hold`: a highlight (e.g. sankey adjacency focus) lasts only while the finger is on the chart (cleared on lift, scroll, or after 3 s). `off`: never highlight. `default`: ECharts behaviour. |
+| `frameless` | `false` | No card background, border, shadow or blur (the chart floats on the dashboard). |
+| `variables` | — | CSS custom properties set on the card, e.g. `--ha-card-border-radius: 18px`. |
 
 ```yaml
 type: custom:echarts-live-card
@@ -440,6 +442,41 @@ $statistics:
   units:
     energy: kWh
 ```
+
+---
+
+## Live Style Card
+
+`custom:live-style-card` ships in the same file. It wraps **any** card and styles it only through CSS
+custom properties, which inherit into the wrapped card. No internals of the inner card are touched,
+so it keeps working across Home Assistant frontend updates. A replacement for the common card-mod
+uses that only change variables.
+
+```yaml
+type: custom:live-style-card
+frameless: true # no background, border, shadow, blur
+variables: # any --name: value pairs
+  --mush-card-primary-font-size: 18px
+  --mush-card-primary-font-weight: 800
+  --ha-card-border-radius: 18px
+card:
+  type: picture-elements
+  image: /local/house.svg
+  elements: []
+```
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `card` | required | The card to wrap (any built-in or custom card). |
+| `frameless` | `false` | Sets `--ha-card-background`, `--card-background-color`, `--ha-card-border-width/-color`, `--ha-card-box-shadow` and `--ha-card-backdrop-filter` to transparent / none. |
+| `variables` | — | Extra CSS custom properties (names without `--` get it added; values with `;`, `{` or `}` are ignored). They win over `frameless`. |
+
+Useful variables: `--ha-card-background`, `--ha-card-border-radius`, `--ha-card-border-width`,
+`--ha-card-border-color`, `--ha-card-box-shadow`, `--primary-background-color` (e.g. logbook date
+headers), Mushroom's `--mush-card-primary-font-size`, `--mush-card-primary-font-weight`,
+`--mush-card-secondary-font-size`, `--mush-icon-size`, `--mush-spacing`.
+
+Limits: only what a card exposes as a CSS variable can be changed (no arbitrary CSS selectors).
 
 ---
 

@@ -27,6 +27,10 @@ export type EchartsRawCardConfig = LovelaceCardConfig & {
   touch_emphasis?: "default" | "hold" | "off";
   /** "merge": refreshes replace series only; "replace": full setOption. Default "merge". */
   update_mode?: "merge" | "replace";
+  /** No card background, border, shadow or blur. Default false. */
+  frameless?: boolean;
+  /** CSS custom properties set on the card, e.g. { "--ha-card-border-radius": "18px" }. */
+  variables?: Record<string, string | number>;
 
   debug?:
     | boolean
