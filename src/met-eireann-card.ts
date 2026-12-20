@@ -282,6 +282,18 @@ export class MetEireannLiveCard extends LitElement {
     const hasProb = items.some((h) => typeof h.precipitation_probability === "number");
     const hasGust = items.some((h) => typeof h.wind_gust_speed === "number");
     const gustColors = this._config?.gust_colors ?? true;
+    // Labels sit in their own column beside the scroller (nothing scrolls under them),
+    // so both columns share these fixed row heights.
+    const rows: Array<[string, number]> = [
+      ["Time", 42],
+      ["Warnings", 32],
+      ["Weather", 36],
+      [hasProb ? "Rain %" : `Rain ${rainUnit}`, 30],
+      [`Wind ${windUnit}`, 40],
+      ...(hasGust ? ([["Gust", 32]] as Array<[string, number]>) : []),
+      ["Temp", 34],
+    ];
+    const rowTemplate = rows.map(([, h]) => `${h}px`).join(" ");
 
     const cols = items.map((h) => {
       const t = Date.parse(h.datetime);
@@ -295,81 +307,77 @@ export class MetEireannLiveCard extends LitElement {
       return { h, t, date, level, hourWarnings, newDay, gust };
     });
 
-    return html`<div class="strip-wrap">
-      <div class="strip" style="--cols:${cols.length}">
-        <div class="lab">Time</div>
-        ${cols.map(
-          (c, i) =>
-            html`<div class="cell time ${c.newDay ? "newday" : ""}">
-              ${c.newDay || i === 0
-                ? html`<span class="dayname"
-                    >${c.date.toLocaleDateString(undefined, { weekday: "short" })}</span
-                  >`
-                : nothing}
-              ${c.date.toLocaleTimeString(undefined, {
-                hour: "2-digit",
-                minute: "2-digit",
-                hourCycle: "h23",
-              })}
-            </div>`,
-        )}
-        <div class="lab">Warnings</div>
-        ${cols.map(
-          (c) =>
-            html`<div
-              class="cell ${c.newDay ? "newday" : ""}"
-              title=${c.hourWarnings.map((w) => w.headline).join("\n")}
-            >
-              ${c.level
-                ? html`<span class="warn-wrap"
-                    ><ha-icon
-                      class="warn"
-                      icon="mdi:alert"
-                      style="color:${LEVEL_COLOR[c.level]}"
-                    ></ha-icon
-                    >${c.hourWarnings.length > 1
-                      ? html`<span class="count">${c.hourWarnings.length}</span>`
-                      : nothing}</span
-                  >`
-                : nothing}
-            </div>`,
-        )}
-        <div class="lab">Weather</div>
-        ${cols.map(
-          (c) =>
-            html`<div class="cell ${c.newDay ? "newday" : ""}">
-              <ha-icon
-                class="wx"
-                icon=${conditionIcon(c.h.condition, isNight(c.h, this.hass))}
-                title=${c.h.condition ?? ""}
-              ></ha-icon>
-            </div>`,
-        )}
-        <div class="lab">${hasProb ? "Rain %" : `Rain ${rainUnit}`}</div>
-        ${cols.map(
-          (c) =>
-            html`<div class="cell small ${c.newDay ? "newday" : ""}">
-              ${hasProb ? `${fmt(c.h.precipitation_probability)}%` : fmt(c.h.precipitation, 1)}
-            </div>`,
-        )}
-        <div class="lab">Wind ${windUnit}</div>
-        ${cols.map(
-          (c) =>
-            html`<div class="cell ${c.newDay ? "newday" : ""}">
-              <div class="wind">
-                ${typeof c.h.wind_bearing === "number"
-                  ? html`<ha-icon
-                      icon="mdi:navigation"
-                      style="transform:rotate(${(c.h.wind_bearing + 180) % 360}deg)"
-                    ></ha-icon>`
+    return html`<div class="hourly" style="--rows:${rowTemplate}">
+      <div class="labels">${rows.map(([label]) => html`<div class="lab">${label}</div>`)}</div>
+      <div class="strip-wrap">
+        <div class="strip" style="--cols:${cols.length}">
+          ${cols.map(
+            (c, i) =>
+              html`<div class="cell time ${c.newDay ? "newday" : ""}">
+                ${c.newDay || i === 0
+                  ? html`<span class="dayname"
+                      >${c.date.toLocaleDateString(undefined, { weekday: "short" })}</span
+                    >`
                   : nothing}
-                <span>${fmt(c.h.wind_speed)}</span>
-              </div>
-            </div>`,
-        )}
-        ${hasGust
-          ? html`<div class="lab">Gust</div>
-              ${cols.map(
+                ${c.date.toLocaleTimeString(undefined, {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  hourCycle: "h23",
+                })}
+              </div>`,
+          )}
+          ${cols.map(
+            (c) =>
+              html`<div
+                class="cell ${c.newDay ? "newday" : ""}"
+                title=${c.hourWarnings.map((w) => w.headline).join("\n")}
+              >
+                ${c.level
+                  ? html`<span class="warn-wrap"
+                      ><ha-icon
+                        class="warn"
+                        icon="mdi:alert"
+                        style="color:${LEVEL_COLOR[c.level]}"
+                      ></ha-icon
+                      >${c.hourWarnings.length > 1
+                        ? html`<span class="count">${c.hourWarnings.length}</span>`
+                        : nothing}</span
+                    >`
+                  : nothing}
+              </div>`,
+          )}
+          ${cols.map(
+            (c) =>
+              html`<div class="cell ${c.newDay ? "newday" : ""}">
+                <ha-icon
+                  class="wx"
+                  icon=${conditionIcon(c.h.condition, isNight(c.h, this.hass))}
+                  title=${c.h.condition ?? ""}
+                ></ha-icon>
+              </div>`,
+          )}
+          ${cols.map(
+            (c) =>
+              html`<div class="cell small ${c.newDay ? "newday" : ""}">
+                ${hasProb ? `${fmt(c.h.precipitation_probability)}%` : fmt(c.h.precipitation, 1)}
+              </div>`,
+          )}
+          ${cols.map(
+            (c) =>
+              html`<div class="cell ${c.newDay ? "newday" : ""}">
+                <div class="wind">
+                  ${typeof c.h.wind_bearing === "number"
+                    ? html`<ha-icon
+                        icon="mdi:navigation"
+                        style="transform:rotate(${(c.h.wind_bearing + 180) % 360}deg)"
+                      ></ha-icon>`
+                    : nothing}
+                  <span>${fmt(c.h.wind_speed)}</span>
+                </div>
+              </div>`,
+          )}
+          ${hasGust
+            ? html`${cols.map(
                 (c) =>
                   html`<div class="cell small ${c.newDay ? "newday" : ""}">
                     <span
@@ -379,17 +387,17 @@ export class MetEireannLiveCard extends LitElement {
                     >
                   </div>`,
               )}`
-          : nothing}
-        <div class="lab">Temp</div>
-        ${cols.map(
-          (c) =>
-            html`<div
-              class="cell temp ${c.newDay ? "newday" : ""}"
-              style="background:${tempColor(c.h.temperature)}"
-            >
-              ${fmt(c.h.temperature)}°
-            </div>`,
-        )}
+            : nothing}
+          ${cols.map(
+            (c) =>
+              html`<div
+                class="cell temp ${c.newDay ? "newday" : ""}"
+                style="background:${tempColor(c.h.temperature)}"
+              >
+                ${fmt(c.h.temperature)}°
+              </div>`,
+          )}
+        </div>
       </div>
     </div>`;
   }
@@ -429,10 +437,7 @@ export class MetEireannLiveCard extends LitElement {
     :host {
       display: block;
       --met-tile-bg: var(--met-tile-background, rgba(127, 127, 127, 0.12));
-      --met-label-bg: var(
-        --met-label-background,
-        var(--ha-card-background, var(--card-background-color, #1c1c1c))
-      );
+      --met-label-bg: var(--met-label-background, rgba(127, 127, 127, 0.1));
     }
     ha-card {
       height: auto;
@@ -509,41 +514,51 @@ export class MetEireannLiveCard extends LitElement {
       border-radius: 8px;
       background: rgba(127, 127, 127, 0.35);
     }
+    .hourly {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      margin: 4px 8px 0;
+    }
+    .labels,
+    .strip {
+      display: grid;
+      grid-template-rows: var(--rows);
+    }
     .strip-wrap {
       overflow-x: auto;
-      margin: 4px 8px 0;
       -webkit-overflow-scrolling: touch;
       scrollbar-width: thin;
     }
-    /* max-content width so the sticky labels have the whole strip to stick within. */
     .strip {
-      display: grid;
-      grid-template-columns: 74px repeat(var(--cols), minmax(48px, 1fr));
+      grid-template-columns: repeat(var(--cols), minmax(48px, 1fr));
       width: max-content;
       min-width: 100%;
       font-size: 13px;
     }
     .lab {
-      position: sticky;
-      left: 0;
-      z-index: 2;
       display: flex;
       align-items: center;
-      padding: 0 6px;
+      padding: 0 10px 0 6px;
       font-size: 12px;
       font-weight: 600;
+      white-space: nowrap;
       background: var(--met-label-bg);
-      -webkit-backdrop-filter: blur(16px);
-      backdrop-filter: blur(16px);
       color: var(--primary-text-color);
       border-right: 1px solid var(--divider-color);
       border-bottom: 1px solid var(--divider-color);
+      box-sizing: border-box;
+    }
+    .labels .lab:first-child {
+      border-top-left-radius: 8px;
+    }
+    .labels .lab:last-child {
+      border-bottom-left-radius: 8px;
+      border-bottom: 0;
     }
     .cell {
       display: flex;
       align-items: center;
       justify-content: center;
-      min-height: 32px;
       border-bottom: 1px solid var(--divider-color);
       text-align: center;
       box-sizing: border-box;
@@ -555,7 +570,6 @@ export class MetEireannLiveCard extends LitElement {
       flex-direction: column;
       font-weight: 600;
       font-size: 12px;
-      min-height: 40px;
       line-height: 1.15;
     }
     .dayname {
