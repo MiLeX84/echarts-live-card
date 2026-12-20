@@ -1,5 +1,6 @@
 import { CARD_TAG } from "./echarts-raw-card";
 import { STYLE_CARD_TAG } from "./style-card";
+import { WINDY_CARD_TAG } from "./windy-card";
 
 // Console banner (similar vibe to other HA custom cards)
 (() => {
@@ -38,4 +39,12 @@ import { STYLE_CARD_TAG } from "./style-card";
   description:
     "Wraps any card and styles it with CSS variables: frameless (no background, border, shadow) and custom --variables.",
   documentationURL: "https://github.com/MiLeX84/echarts-live-card#live-style-card",
+});
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- HA global window.customCards is untyped
+(window as any).customCards.push({
+  type: WINDY_CARD_TAG,
+  name: "Windy Live Card",
+  description:
+    "Windy.com embed map with a reset button and a scroll lock (page scrolls past the map until unlocked).",
+  documentationURL: "https://github.com/MiLeX84/echarts-live-card#windy-live-card",
 });

@@ -508,6 +508,50 @@ templates live in `live-style-card` only (the chart card takes static `variables
 
 ---
 
+## Windy Live Card
+
+`custom:windy-live-card` shows the free [Windy.com](https://www.windy.com) embed map with two
+buttons on the right edge:
+
+- **Lock** (padlock): locked, a see-through layer covers the map, so touch scrolling moves the
+  page instead of the map. Unlock to pan, zoom or use the timeline.
+- **Reset** (crosshair): reloads the map at the configured centre, zoom, layer and "now", and locks
+  it again.
+
+The map runs on windy.com, so the card cannot read or move it; reset reloads it (about 1-2 s).
+
+```yaml
+type: custom:windy-live-card
+location: zone.home # or latitude: / longitude:
+zoom: 7
+overlay: wind # rain, temp, clouds, gust, radar, ...
+product: ecmwf
+metric_wind: km/h
+metric_temp: °C
+metric_rain: mm
+auto_reset_minutes: 5 # reset + lock 5 min after unlocking (0 = never)
+show_open_link: true # extra button: open the same view on windy.com
+grid_options:
+  columns: full
+  rows: 10
+```
+
+| Option | Default | Notes |
+| --- | --- | --- |
+| `location` | `zone.home` | Any entity with `latitude`/`longitude` attributes (zone, person, device_tracker) |
+| `latitude`, `longitude` | – | Override `location`; set both |
+| `zoom` | `7` | 3-17 |
+| `overlay`, `product`, `level` | `wind`, `ecmwf`, `surface` | Windy embed parameters |
+| `metric_wind`, `metric_temp`, `metric_rain` | `default` | e.g. `km/h`, `°C`, `mm` |
+| `marker` | `true` | Marker at the centre |
+| `height` | `450` | px; masonry height and default sections rows. In sections views the card fills its rows |
+| `locked` | `true` | Start locked |
+| `auto_reset_minutes` | `0` | Reset and lock this long after unlocking |
+| `show_open_link` | `false` | Open-on-windy.com button |
+
+Limits of the free embed: no 1-hour forecast steps, no account login. Double-tap on the locked map
+also unlocks it.
+
 ## Recipes
 
 Settings that make charts behave well on phones and narrow cards.
