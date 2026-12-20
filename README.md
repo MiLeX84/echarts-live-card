@@ -594,7 +594,7 @@ title: Bandon
 | `title` | – | Card heading |
 
 Region codes follow Met Éireann's feed (`EI04` Cork; the `warning_IRELAND.json` feed lists every
-code in each warning's `regions`). If the feed can't be reached, the last list stays on screen with
+code in each warning's `regions`). A missing county file (HTTP 404, which Met Éireann serves while a county has no warnings) shows as "No active warnings". If the feed can't be reached, the last list stays on screen with
 a note. Theme variables: `--met-tile-background` (day tiles, warnings) and `--met-label-background`
 (row labels). Data: Met Éireann, under its open-data licence (attribution shown on the card).
 

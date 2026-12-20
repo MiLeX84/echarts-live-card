@@ -184,6 +184,24 @@ export function parseWarnings(raw: unknown): MetWarning[] {
   return out;
 }
 
+/**
+ * Turn a feed response into warnings. Met Éireann drops a county's file while it has
+ * no warnings, so 404 (and an empty body) means "none", not an error. Other non-2xx
+ * statuses and unreadable bodies throw.
+ */
+export function warningsFromFeed(status: number, body: string): MetWarning[] {
+  if (status === 404) return [];
+  if (status < 200 || status >= 300) throw new Error(`HTTP ${status}`);
+  if (body.trim() === "") return [];
+  let data: unknown;
+  try {
+    data = JSON.parse(body);
+  } catch {
+    throw new Error("unreadable feed");
+  }
+  return parseWarnings(data);
+}
+
 /** Warnings not yet expired, sorted by onset; upcoming ones only when asked. */
 export function activeWarnings(
   warnings: MetWarning[],
