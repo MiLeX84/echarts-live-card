@@ -15,6 +15,7 @@ import {
   todayFromHourly,
   validateMetConfig,
   warningsInRange,
+  warningsFromFeed,
   warningsUrl,
   type ForecastItem,
   type MetEireannCardConfig,
@@ -189,10 +190,9 @@ export class MetEireannLiveCard extends LitElement {
   private async _fetchWarnings(url: string): Promise<void> {
     try {
       const res = await fetch(url, { cache: "no-store" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data: unknown = await res.json();
+      const warnings = warningsFromFeed(res.status, await res.text());
       if (url !== this._fetchUrl) return;
-      this._fetched = parseWarnings(data);
+      this._fetched = warnings;
       this._warnError = undefined;
     } catch (err) {
       if (url !== this._fetchUrl) return;

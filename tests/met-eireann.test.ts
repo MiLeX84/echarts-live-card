@@ -11,6 +11,7 @@ import {
   toKmh,
   todayFromHourly,
   validateMetConfig,
+  warningsFromFeed,
   warningsInRange,
   warningsUrl,
 } from "../src/card/met-eireann";
@@ -237,5 +238,25 @@ describe("todayFromHourly", () => {
   it("does nothing when daily already has today", () => {
     const daily = [{ datetime: "2026-12-20T12:00:00Z", temperature: 8 }];
     expect(todayFromHourly(hourly, daily, now)).toBeUndefined();
+  });
+});
+
+describe("warningsFromFeed", () => {
+  it("treats a missing county file (404) as no warnings", () => {
+    expect(warningsFromFeed(404, "<html>Not found</html>")).toEqual([]);
+  });
+
+  it("treats an empty body or empty list as no warnings", () => {
+    expect(warningsFromFeed(200, "")).toEqual([]);
+    expect(warningsFromFeed(200, "[]")).toEqual([]);
+  });
+
+  it("parses a normal feed", () => {
+    expect(warningsFromFeed(200, JSON.stringify(FEED))).toHaveLength(2);
+  });
+
+  it("still reports real failures", () => {
+    expect(() => warningsFromFeed(500, "")).toThrow("HTTP 500");
+    expect(() => warningsFromFeed(200, "<html>")).toThrow("unreadable feed");
   });
 });
