@@ -2,12 +2,16 @@ import { describe, it, expect } from "vitest";
 import {
   activeWarnings,
   conditionIcon,
+  gustColor,
   htmlToText,
   levelInRange,
   normalizeLevel,
   parseWarnings,
   tempColor,
+  toKmh,
+  todayFromHourly,
   validateMetConfig,
+  warningsInRange,
   warningsUrl,
 } from "../src/card/met-eireann";
 
@@ -162,5 +166,76 @@ describe("display helpers", () => {
     expect(tempColor(-20)).toBe("rgb(70,110,200)");
     expect(tempColor(5)).toBe("rgb(120,160,90)");
     expect(tempColor(40)).toBe("rgb(210,50,40)");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Multiple warnings, gusts, today tile
+// ---------------------------------------------------------------------------
+
+describe("warningsInRange", () => {
+  const ws = parseWarnings([
+    ...FEED,
+    {
+      id: 6,
+      type: "Wind",
+      level: "Red",
+      onset: "2026-12-21T18:00:00+00:00",
+      expiry: "2026-12-21T23:00:00+00:00",
+      headline: "Status Red - Wind",
+    },
+  ]);
+
+  it("lists every overlapping warning, highest level first", () => {
+    const day = warningsInRange(ws, t("2026-12-21T00:00:00Z"), t("2026-12-22T00:00:00Z"));
+    expect(day.map((w) => w.level)).toEqual(["red", "orange"]);
+  });
+
+  it("is empty when nothing overlaps", () => {
+    expect(warningsInRange(ws, t("2026-12-25T00:00:00Z"), t("2026-12-26T00:00:00Z"))).toEqual([]);
+  });
+});
+
+describe("gust colours", () => {
+  it("converts units to km/h", () => {
+    expect(toKmh(10, "m/s")).toBe(36);
+    expect(toKmh(10, "km/h")).toBe(10);
+    expect(Math.round(toKmh(10, "mph"))).toBe(16);
+    expect(Math.round(toKmh(10, "kn"))).toBe(19);
+  });
+
+  it("follows the bands, warning levels at 90/110/130", () => {
+    expect(gustColor(30)).toBeUndefined();
+    expect(gustColor(50)).toBe("#c5e1a5");
+    expect(gustColor(76)).toBe("#ffd54f");
+    expect(gustColor(90)).toBe("#ffb300");
+    expect(gustColor(115)).toBe("#ff6d00");
+    expect(gustColor(140)).toBe("#e0001b");
+    expect(gustColor(undefined)).toBeUndefined();
+  });
+});
+
+describe("todayFromHourly", () => {
+  const now = t("2026-12-20T01:30:00Z");
+  const hourly = [
+    { datetime: "2026-12-20T01:00:00Z", condition: "rainy", temperature: 7, precipitation: 0.4 },
+    { datetime: "2026-12-20T02:00:00Z", condition: "cloudy", temperature: 9, precipitation: 0 },
+    { datetime: "2026-12-20T03:00:00Z", condition: "cloudy", temperature: 5, precipitation: 0.2 },
+    { datetime: "2026-12-21T00:00:00Z", condition: "sunny", temperature: 1 },
+  ];
+
+  it("builds today from the remaining hours when daily starts tomorrow", () => {
+    const daily = [{ datetime: "2026-12-21T12:00:00Z", temperature: 8 }];
+    expect(todayFromHourly(hourly, daily, now)).toMatchObject({
+      condition: "cloudy",
+      temperature: 9,
+      templow: 5,
+      precipitation: 0.6,
+    });
+  });
+
+  it("does nothing when daily already has today", () => {
+    const daily = [{ datetime: "2026-12-20T12:00:00Z", temperature: 8 }];
+    expect(todayFromHourly(hourly, daily, now)).toBeUndefined();
   });
 });

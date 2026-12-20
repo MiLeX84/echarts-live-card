@@ -5,18 +5,22 @@ import {
   MET_DEFAULTS,
   activeWarnings,
   conditionIcon,
+  gustColor,
   htmlToText,
   isNight,
-  levelInRange,
   parseWarnings,
   startOfDay,
   tempColor,
+  toKmh,
+  todayFromHourly,
   validateMetConfig,
+  warningsInRange,
   warningsUrl,
   type ForecastItem,
   type MetEireannCardConfig,
   type MetWarning,
 } from "./card/met-eireann";
+import { weatherSvg } from "./card/weather-svg";
 
 /**
  * met-eireann-live-card: met.ie-style hourly strip, day row and warnings.
@@ -101,8 +105,10 @@ export class MetEireannLiveCard extends LitElement {
     return 7;
   }
 
-  public getGridOptions(): { rows: number; columns: number; min_rows: number } {
-    return { rows: 7, columns: 12, min_rows: 4 };
+  // "auto": in sections views the card takes the height of its content, so an
+  // opened warning or a second warning grows the card instead of overflowing it.
+  public getGridOptions(): { rows: "auto"; columns: number; min_columns: number } {
+    return { rows: "auto", columns: 12, min_columns: 6 };
   }
 
   // ---------------------------------------------------------------------------
@@ -227,33 +233,35 @@ export class MetEireannLiveCard extends LitElement {
 
   private _renderDays(warnings: MetWarning[], now: number): TemplateResult | typeof nothing {
     const days = Number(this._config?.days ?? MET_DEFAULTS.days);
-    if (days <= 0 || !this._daily?.length) return nothing;
+    if (days <= 0 || !this._daily) return nothing;
     const today = startOfDay(now);
-    const items = this._daily
+    const todayItem = todayFromHourly(this._hourly ?? [], this._daily, now);
+    const items = [...(todayItem ? [todayItem] : []), ...this._daily]
       .filter((d) => startOfDay(Date.parse(d.datetime)) >= today)
       .slice(0, days);
-    return html`<div class="days">
+    if (!items.length) return nothing;
+    return html`<div class="days" style="--days:${items.length}">
       ${items.map((d) => {
         const start = startOfDay(Date.parse(d.datetime));
-        const level = levelInRange(warnings, Math.max(start, now), start + DAY_MS);
+        const dayWarnings = warningsInRange(warnings, Math.max(start, now), start + DAY_MS);
+        const top = dayWarnings[0]?.level;
         const label =
           start === today
             ? "Today"
             : new Date(start).toLocaleDateString(undefined, { weekday: "short" });
-        return html`<div class="day">
+        return html`<div class="day" title=${dayWarnings.map((w) => w.headline).join("\n")}>
           <div class="day-name">${label}</div>
-          <ha-icon icon=${conditionIcon(d.condition)}></ha-icon>
+          ${weatherSvg(d.condition)}
           <div class="hilo">
             <span class="hi">${fmt(d.temperature)}°</span>
             <span class="lo">${fmt(d.templow)}°</span>
           </div>
           <div class="day-warn">
-            ${level
-              ? html`<ha-icon
-                  icon="mdi:alert"
-                  style="color:${LEVEL_COLOR[level]}"
-                  title="${level} warning"
-                ></ha-icon>`
+            ${top
+              ? html`<ha-icon icon="mdi:alert" style="color:${LEVEL_COLOR[top]}"></ha-icon
+                  >${dayWarnings.length > 1
+                    ? html`<span class="count">${dayWarnings.length}</span>`
+                    : nothing}`
               : nothing}
           </div>
         </div>`;
@@ -273,13 +281,18 @@ export class MetEireannLiveCard extends LitElement {
     const rainUnit = String(attrs.precipitation_unit ?? "mm");
     const hasProb = items.some((h) => typeof h.precipitation_probability === "number");
     const hasGust = items.some((h) => typeof h.wind_gust_speed === "number");
+    const gustColors = this._config?.gust_colors ?? true;
 
     const cols = items.map((h) => {
       const t = Date.parse(h.datetime);
       const date = new Date(t);
-      const level = levelInRange(warnings, t, t + HOUR_MS);
+      const hourWarnings = warningsInRange(warnings, t, t + HOUR_MS);
+      const level = hourWarnings[0]?.level;
       const newDay = date.getHours() === 0;
-      return { h, t, date, level, newDay };
+      const gustKmh =
+        typeof h.wind_gust_speed === "number" ? toKmh(h.wind_gust_speed, windUnit) : undefined;
+      const gust = gustColors ? gustColor(gustKmh) : undefined;
+      return { h, t, date, level, hourWarnings, newDay, gust };
     });
 
     return html`<div class="strip-wrap">
@@ -303,13 +316,21 @@ export class MetEireannLiveCard extends LitElement {
         <div class="lab">Warnings</div>
         ${cols.map(
           (c) =>
-            html`<div class="cell ${c.newDay ? "newday" : ""}">
+            html`<div
+              class="cell ${c.newDay ? "newday" : ""}"
+              title=${c.hourWarnings.map((w) => w.headline).join("\n")}
+            >
               ${c.level
-                ? html`<ha-icon
-                    class="warn"
-                    icon="mdi:alert"
-                    style="color:${LEVEL_COLOR[c.level]}"
-                  ></ha-icon>`
+                ? html`<span class="warn-wrap"
+                    ><ha-icon
+                      class="warn"
+                      icon="mdi:alert"
+                      style="color:${LEVEL_COLOR[c.level]}"
+                    ></ha-icon
+                    >${c.hourWarnings.length > 1
+                      ? html`<span class="count">${c.hourWarnings.length}</span>`
+                      : nothing}</span
+                  >`
                 : nothing}
             </div>`,
         )}
@@ -351,7 +372,11 @@ export class MetEireannLiveCard extends LitElement {
               ${cols.map(
                 (c) =>
                   html`<div class="cell small ${c.newDay ? "newday" : ""}">
-                    ${fmt(c.h.wind_gust_speed)}
+                    <span
+                      class="gust ${c.gust ? "hot" : ""}"
+                      style=${c.gust ? `background:${c.gust}` : ""}
+                      >${fmt(c.h.wind_gust_speed)}</span
+                    >
                   </div>`,
               )}`
           : nothing}
@@ -390,6 +415,7 @@ export class MetEireannLiveCard extends LitElement {
                         : fmtTime(w.expiry)}
                     </div>
                   </div>
+                  <ha-icon class="chev" icon="mdi:chevron-down"></ha-icon>
                 </summary>
                 <div class="w-desc">${htmlToText(w.description)}</div>
               </details>`,
@@ -402,8 +428,14 @@ export class MetEireannLiveCard extends LitElement {
   static styles = css`
     :host {
       display: block;
+      --met-tile-bg: var(--met-tile-background, rgba(127, 127, 127, 0.12));
+      --met-label-bg: var(
+        --met-label-background,
+        var(--ha-card-background, var(--card-background-color, #1c1c1c))
+      );
     }
     ha-card {
+      height: auto;
       overflow: hidden;
       padding-bottom: 8px;
     }
@@ -422,30 +454,34 @@ export class MetEireannLiveCard extends LitElement {
       color: var(--secondary-text-color);
     }
     .days {
-      display: flex;
-      gap: 4px;
+      display: grid;
+      grid-template-columns: repeat(var(--days), minmax(68px, 1fr));
+      gap: 6px;
       padding: 8px 8px 4px;
       overflow-x: auto;
+      scrollbar-width: thin;
     }
     .day {
-      flex: 1 0 64px;
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: 2px;
-      padding: 6px 2px;
-      border-radius: 8px;
-      background: var(--secondary-background-color);
+      padding: 6px 2px 4px;
+      border-radius: 10px;
+      background: var(--met-tile-bg);
     }
     .day-name {
       font-weight: 600;
       font-size: 13px;
     }
-    .day ha-icon {
-      --mdc-icon-size: 28px;
+    .wx-svg {
+      width: 44px;
+      height: 44px;
+      display: block;
     }
     .hilo {
       font-size: 13px;
+      white-space: nowrap;
     }
     .hi {
       font-weight: 600;
@@ -455,10 +491,23 @@ export class MetEireannLiveCard extends LitElement {
       margin-left: 4px;
     }
     .day-warn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
       height: 20px;
     }
     .day-warn ha-icon {
       --mdc-icon-size: 18px;
+      display: block;
+    }
+    .count {
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1;
+      padding: 2px 4px;
+      border-radius: 8px;
+      background: rgba(127, 127, 127, 0.35);
     }
     .strip-wrap {
       overflow-x: auto;
@@ -466,41 +515,48 @@ export class MetEireannLiveCard extends LitElement {
       -webkit-overflow-scrolling: touch;
       scrollbar-width: thin;
     }
+    /* max-content width so the sticky labels have the whole strip to stick within. */
     .strip {
       display: grid;
-      grid-template-columns: 74px repeat(var(--cols), minmax(46px, 1fr));
-      grid-auto-flow: row;
+      grid-template-columns: 74px repeat(var(--cols), minmax(48px, 1fr));
+      width: max-content;
+      min-width: 100%;
       font-size: 13px;
     }
     .lab {
       position: sticky;
       left: 0;
-      z-index: 1;
+      z-index: 2;
       display: flex;
       align-items: center;
       padding: 0 6px;
       font-size: 12px;
       font-weight: 600;
-      background: var(--ha-card-background, var(--card-background-color, #fff));
+      background: var(--met-label-bg);
+      -webkit-backdrop-filter: blur(16px);
+      backdrop-filter: blur(16px);
       color: var(--primary-text-color);
       border-right: 1px solid var(--divider-color);
+      border-bottom: 1px solid var(--divider-color);
     }
     .cell {
       display: flex;
       align-items: center;
       justify-content: center;
-      min-height: 30px;
+      min-height: 32px;
       border-bottom: 1px solid var(--divider-color);
       text-align: center;
+      box-sizing: border-box;
     }
     .cell.newday {
-      border-left: 2px solid var(--primary-color);
+      box-shadow: inset 2px 0 0 var(--primary-color);
     }
     .cell.time {
       flex-direction: column;
       font-weight: 600;
       font-size: 12px;
-      min-height: 36px;
+      min-height: 40px;
+      line-height: 1.15;
     }
     .dayname {
       font-size: 10px;
@@ -512,8 +568,16 @@ export class MetEireannLiveCard extends LitElement {
       font-size: 12px;
       color: var(--secondary-text-color);
     }
+    ha-icon {
+      display: block;
+    }
     .wx {
       --mdc-icon-size: 26px;
+    }
+    .warn-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 1px;
     }
     .warn {
       --mdc-icon-size: 18px;
@@ -522,11 +586,23 @@ export class MetEireannLiveCard extends LitElement {
       display: flex;
       flex-direction: column;
       align-items: center;
+      gap: 1px;
       line-height: 1;
     }
     .wind ha-icon {
       --mdc-icon-size: 16px;
       color: var(--secondary-text-color);
+    }
+    .gust {
+      display: inline-block;
+      min-width: 24px;
+      padding: 2px 4px;
+      border-radius: 6px;
+      line-height: 1.1;
+    }
+    .gust.hot {
+      color: #111;
+      font-weight: 700;
     }
     .cell.temp {
       color: #fff;
@@ -554,19 +630,23 @@ export class MetEireannLiveCard extends LitElement {
     }
     .warning {
       border-left: 4px solid var(--lvl);
-      border-radius: 6px;
-      background: var(--secondary-background-color);
+      border-radius: 8px;
+      background: var(--met-tile-bg);
       padding: 6px 8px;
     }
     .warning summary {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 10px;
       cursor: pointer;
       list-style: none;
     }
     .warning summary::-webkit-details-marker {
       display: none;
+    }
+    .w-main {
+      flex: 1;
+      min-width: 0;
     }
     .w-head {
       font-weight: 600;
@@ -576,10 +656,18 @@ export class MetEireannLiveCard extends LitElement {
       font-size: 12px;
       color: var(--secondary-text-color);
     }
+    .chev {
+      --mdc-icon-size: 20px;
+      color: var(--secondary-text-color);
+      transition: transform 0.2s;
+    }
+    .warning[open] .chev {
+      transform: rotate(180deg);
+    }
     .w-desc {
       white-space: pre-line;
       font-size: 13px;
-      padding: 6px 0 2px 32px;
+      padding: 6px 0 2px 34px;
     }
     .err {
       font-size: 12px;
