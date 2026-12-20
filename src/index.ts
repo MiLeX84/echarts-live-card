@@ -1,6 +1,7 @@
 import { CARD_TAG } from "./echarts-raw-card";
 import { STYLE_CARD_TAG } from "./style-card";
 import { WINDY_CARD_TAG } from "./windy-card";
+import { MET_CARD_TAG } from "./met-eireann-card";
 
 // Console banner (similar vibe to other HA custom cards)
 (() => {
@@ -47,4 +48,12 @@ import { WINDY_CARD_TAG } from "./windy-card";
   description:
     "Windy.com embed map with a reset button and a scroll lock (page scrolls past the map until unlocked).",
   documentationURL: "https://github.com/MiLeX84/echarts-live-card#windy-live-card",
+});
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- HA global window.customCards is untyped
+(window as any).customCards.push({
+  type: MET_CARD_TAG,
+  name: "Met Éireann Live Card",
+  description:
+    "met.ie-style hourly strip, day row and Met Éireann warnings (current and upcoming) for a weather entity.",
+  documentationURL: "https://github.com/MiLeX84/echarts-live-card#met-%C3%A9ireann-live-card",
 });
