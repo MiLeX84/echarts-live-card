@@ -557,11 +557,14 @@ also unlocks it.
 `custom:met-eireann-live-card` shows a met.ie-style forecast for any weather entity (built for the
 core Met Éireann integration):
 
-- **Day row**: icon, high/low and a warning triangle for each day a warning touches.
+- **Day row**: colour weather icon, high/low and a warning triangle (highest level, with a count
+  when several warnings touch the day). A "Today" tile is built from the remaining hours when the
+  daily forecast starts tomorrow (as the Met Éireann integration's does).
 - **Hourly strip** (scrolls sideways, labels stay put): time, warning, weather (night icons from
   `sun.sun`), rain, wind with direction arrow, gust, colour-coded temperature.
 - **Warnings**: current and upcoming Met Éireann warnings for your region, colour-coded, with
-  start/end times; tap one for the full text.
+  start/end times; tap one for the full text. Any number of warnings; the card grows to fit
+  (sections views: `rows: auto`).
 
 Forecasts arrive through Home Assistant's `weather/subscribe_forecast` (pushed when they change,
 no polling). Warnings are fetched by the browser from Met Éireann's open-data feed
@@ -587,11 +590,13 @@ title: Bandon
 | `show_warnings` | `true` | Warnings list and markers |
 | `show_upcoming` | `true` | Include warnings that have not started yet |
 | `expand_warnings` | `false` | Show warning texts open |
+| `gust_colors` | `true` | Colour gusts: 50+ light green, 70+ pale yellow, 90+ amber, 110+ orange, 130+ red km/h (the top three are Met Éireann's yellow/orange/red gust criteria) |
 | `title` | – | Card heading |
 
 Region codes follow Met Éireann's feed (`EI04` Cork; the `warning_IRELAND.json` feed lists every
 code in each warning's `regions`). If the feed can't be reached, the last list stays on screen with
-a note. Data: Met Éireann, under its open-data licence (attribution shown on the card).
+a note. Theme variables: `--met-tile-background` (day tiles, warnings) and `--met-label-background`
+(row labels). Data: Met Éireann, under its open-data licence (attribution shown on the card).
 
 ## Recipes
 

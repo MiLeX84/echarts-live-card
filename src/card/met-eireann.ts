@@ -27,6 +27,8 @@ export interface MetEireannCardConfig {
   expand_warnings?: boolean;
   /** Include warnings that have not started yet (multi-day). Default true. */
   show_upcoming?: boolean;
+  /** Colour gust values by strength. Default true. */
+  gust_colors?: boolean;
   [key: string]: unknown;
 }
 
@@ -193,6 +195,17 @@ export function activeWarnings(
     .sort((a, b) => a.onset - b.onset || LEVEL_RANK[b.level] - LEVEL_RANK[a.level]);
 }
 
+/** Warnings overlapping [startMs, endMs), highest level first. */
+export function warningsInRange(
+  warnings: MetWarning[],
+  startMs: number,
+  endMs: number,
+): MetWarning[] {
+  return warnings
+    .filter((w) => w.onset < endMs && w.expiry > startMs)
+    .sort((a, b) => LEVEL_RANK[b.level] - LEVEL_RANK[a.level] || a.onset - b.onset);
+}
+
 /** Highest warning level overlapping [startMs, endMs), or undefined. */
 export function levelInRange(
   warnings: MetWarning[],
@@ -312,4 +325,84 @@ export function htmlToText(html: string): string {
     .map((line) => line.replace(/\s+/g, " ").trim())
     .filter((line) => line !== "")
     .join("\n");
+}
+
+/** Wind speed in km/h from the entity's unit (km/h, m/s, mph, kn, ft/s). */
+export function toKmh(value: number, unit: string | undefined): number {
+  switch ((unit ?? "km/h").toLowerCase()) {
+    case "m/s":
+      return value * 3.6;
+    case "mph":
+      return value * 1.609344;
+    case "kn":
+    case "kt":
+    case "knots":
+      return value * 1.852;
+    case "ft/s":
+      return value * 1.09728;
+    default:
+      return value;
+  }
+}
+
+/**
+ * Gust colour bands (km/h). The top three follow Met Éireann's gust criteria for
+ * yellow (90), orange (110) and red (130) wind warnings; below that, a calm-to-fresh scale.
+ */
+export const GUST_BANDS: Array<[number, string]> = [
+  [130, "#e0001b"],
+  [110, "#ff6d00"],
+  [90, "#ffb300"],
+  [70, "#ffd54f"],
+  [50, "#c5e1a5"],
+];
+
+export function gustColor(kmh: number | undefined): string | undefined {
+  if (kmh === undefined || !Number.isFinite(kmh)) return undefined;
+  for (const [min, color] of GUST_BANDS) if (kmh >= min) return color;
+  return undefined;
+}
+
+/** Most common value, ties broken by first seen. */
+function mode<T>(values: T[]): T | undefined {
+  const counts = new Map<T, number>();
+  let best: T | undefined;
+  let bestCount = 0;
+  for (const v of values) {
+    const c = (counts.get(v) ?? 0) + 1;
+    counts.set(v, c);
+    if (c > bestCount) {
+      best = v;
+      bestCount = c;
+    }
+  }
+  return best;
+}
+
+/**
+ * Daily entry for the rest of today from the hourly forecast, when the daily
+ * forecast starts tomorrow (the Met Éireann integration does). Undefined when
+ * the daily list already has today or no hours of today are left.
+ */
+export function todayFromHourly(
+  hourly: ForecastItem[],
+  daily: ForecastItem[],
+  nowMs: number,
+): ForecastItem | undefined {
+  const today = startOfDay(nowMs);
+  if (daily.some((d) => startOfDay(Date.parse(d.datetime)) === today)) return undefined;
+  const hours = hourly.filter((h) => {
+    const t = Date.parse(h.datetime);
+    return startOfDay(t) === today && t + 3_600_000 > nowMs;
+  });
+  if (!hours.length) return undefined;
+  const temps = hours.map((h) => h.temperature).filter((t): t is number => typeof t === "number");
+  const rain = hours.map((h) => h.precipitation).filter((r): r is number => typeof r === "number");
+  return {
+    datetime: new Date(today + 12 * 3_600_000).toISOString(),
+    condition: mode(hours.map((h) => h.condition).filter((c): c is string => !!c)),
+    temperature: temps.length ? Math.max(...temps) : undefined,
+    templow: temps.length ? Math.min(...temps) : undefined,
+    precipitation: rain.length ? Math.round(rain.reduce((a, b) => a + b, 0) * 10) / 10 : undefined,
+  };
 }
