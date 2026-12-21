@@ -1,19 +1,23 @@
 import { describe, it, expect } from "vitest";
 import {
   activeWarnings,
-  conditionIcon,
+  endOfDay,
   gustColor,
   htmlToText,
   levelInRange,
   normalizeLevel,
   parseWarnings,
+  rainAlpha,
+  startOfDay,
   tempColor,
+  toCelsius,
   toKmh,
   todayFromHourly,
   validateMetConfig,
   warningsFromFeed,
   warningsInRange,
   warningsUrl,
+  windColor,
 } from "../src/card/met-eireann";
 
 // ---------------------------------------------------------------------------
@@ -155,18 +159,30 @@ describe("display helpers", () => {
     );
   });
 
-  it("maps conditions to icons, with night variants", () => {
-    expect(conditionIcon("rainy")).toBe("mdi:weather-rainy");
-    expect(conditionIcon("sunny", true)).toBe("mdi:weather-night");
-    expect(conditionIcon("partlycloudy", true)).toBe("mdi:weather-night-partly-cloudy");
-    expect(conditionIcon("whatever")).toBe("mdi:weather-cloudy-alert");
-  });
-
   it("colours temperatures on a gradient", () => {
     expect(tempColor(undefined)).toBe("transparent");
-    expect(tempColor(-20)).toBe("rgb(70,110,200)");
-    expect(tempColor(5)).toBe("rgb(120,160,90)");
-    expect(tempColor(40)).toBe("rgb(210,50,40)");
+    expect(tempColor(-20)).toBe("rgb(74,84,214)");
+    expect(tempColor(5)).toBe("rgb(0,165,178)");
+    expect(tempColor(40)).toBe("rgb(220,42,42)");
+    expect(tempColor(5, 0.4)).toBe("rgba(0,165,178,0.4)");
+    expect(toCelsius(50, "°F")).toBe(10);
+    expect(toCelsius(10, "°C")).toBe(10);
+  });
+
+  it("shades rain by amount and wind by speed", () => {
+    expect(rainAlpha(0)).toBe(0);
+    expect(rainAlpha(undefined)).toBe(0);
+    expect(rainAlpha(0.1)).toBeLessThan(rainAlpha(1));
+    expect(rainAlpha(20)).toBe(0.9);
+    expect(windColor(undefined)).toBeUndefined();
+    expect(windColor(5)).not.toBe(windColor(25));
+    expect(windColor(60)).toBe("#ff4d4d");
+  });
+
+  it("ends a day at the next local midnight", () => {
+    const start = startOfDay(Date.parse("2026-12-21T10:00:00Z"));
+    expect(startOfDay(endOfDay(start))).toBe(endOfDay(start));
+    expect(endOfDay(start)).toBeGreaterThan(start);
   });
 });
 
@@ -206,8 +222,10 @@ describe("gust colours", () => {
   });
 
   it("follows the bands, warning levels at 90/110/130", () => {
-    expect(gustColor(30)).toBeUndefined();
-    expect(gustColor(50)).toBe("#c5e1a5");
+    expect(gustColor(19)).toBeUndefined();
+    expect(gustColor(20)).toBe("#4dbfb2");
+    expect(gustColor(36)).toBe("#7ccb74");
+    expect(gustColor(50)).toBe("#c3dc4b");
     expect(gustColor(76)).toBe("#ffd54f");
     expect(gustColor(90)).toBe("#ffb300");
     expect(gustColor(115)).toBe("#ff6d00");

@@ -12,6 +12,7 @@ export interface HomeAssistant {
     darkMode?: boolean;
     theme?: string;
   };
+  config?: { latitude?: number; longitude?: number };
   callApi?(method: string, path: string): Promise<unknown>;
   connection?: {
     subscribeMessage<T>(

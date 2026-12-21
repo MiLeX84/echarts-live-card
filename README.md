@@ -561,7 +561,10 @@ core Met Éireann integration):
   when several warnings touch the day). A "Today" tile is built from the remaining hours when the
   daily forecast starts tomorrow (as the Met Éireann integration's does).
 - **Hourly strip** (scrolls sideways, labels stay put): time, warning, weather (night icons from
-  `sun.sun`), rain, wind with direction arrow, gust, colour-coded temperature.
+  `sun.sun`), rain, wind with direction arrow, gust and temperature, all in colour.
+- **Day pop-up**: tap a day or an hour for that day's hourly forecast, with a temperature curve and
+  rain bars. Hours the entity does not cover (the Met Éireann integration gives 24) come from
+  [Open-Meteo](https://open-meteo.com/) and are labelled.
 - **Warnings**: current and upcoming Met Éireann warnings for your region, colour-coded, with
   start/end times; tap one for the full text. Any number of warnings; the card grows to fit
   (sections views: `rows: auto`).
@@ -570,6 +573,10 @@ Forecasts arrive through Home Assistant's `weather/subscribe_forecast` (pushed w
 no polling). Warnings are fetched by the browser from Met Éireann's open-data feed
 (`https://www.met.ie/Open_Data/json/warning_<region>.json`, cross-origin reads allowed) every
 `refresh_minutes`, only while the card is on screen.
+
+**Privacy:** opening a day that needs extra hours makes the browser call `api.open-meteo.com` with
+Home Assistant's home location rounded to 2 decimals (about 1 km); the answer is kept for 30 minutes.
+Set `extra_hours: none` to never call it. Open-Meteo is free for non-commercial use, data CC BY 4.0.
 
 ```yaml
 type: custom:met-eireann-live-card
@@ -590,13 +597,15 @@ title: Bandon
 | `show_warnings` | `true` | Warnings list and markers |
 | `show_upcoming` | `true` | Include warnings that have not started yet |
 | `expand_warnings` | `false` | Show warning texts open |
-| `gust_colors` | `true` | Colour gusts: 50+ light green, 70+ pale yellow, 90+ amber, 110+ orange, 130+ red km/h (the top three are Met Éireann's yellow/orange/red gust criteria) |
+| `gust_colors` | `true` | Colour gusts: 20+ teal, 35+ green, 50+ lime, 70+ pale yellow, 90+ amber, 110+ orange, 130+ red km/h (the top three are Met Éireann's yellow/orange/red gust criteria) |
+| `day_popup` | `true` | Tap a day or an hour for that day's hourly forecast |
+| `extra_hours` | `open-meteo` | Source for pop-up hours the entity lacks; `none` = only the entity's hours |
 | `title` | – | Card heading |
 
 Region codes follow Met Éireann's feed (`EI04` Cork; the `warning_IRELAND.json` feed lists every
 code in each warning's `regions`). A missing county file (HTTP 404, which Met Éireann serves while a county has no warnings) shows as "No active warnings". If the feed can't be reached, the last list stays on screen with
 a note. Theme variables: `--met-tile-background` (day tiles, warnings) and `--met-label-background`
-(row labels). Data: Met Éireann, under its open-data licence (attribution shown on the card).
+(row labels), `--met-dialog-background` (day pop-up). Data: Met Éireann, under its open-data licence (attribution shown on the card).
 
 ## Recipes
 

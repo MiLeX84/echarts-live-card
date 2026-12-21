@@ -1,7 +1,7 @@
 import { svg, type SVGTemplateResult } from "lit";
 
 /**
- * Small colour weather icons (64x64) for met-eireann-live-card's day row.
+ * Small colour weather icons (64x64) for met-eireann-live-card.
  * Built from a few shapes: sun, moon, cloud, drops, flakes, bolt, fog lines.
  */
 
@@ -28,9 +28,9 @@ function sun(cx: number, cy: number, r: number): SVGTemplateResult {
 }
 
 function moon(cx: number, cy: number, r: number): SVGTemplateResult {
-  // Crescent: a disc with a second disc cut out (even-odd path).
-  const o = r * 0.55;
-  return svg`<path fill=${MOON} fill-rule="evenodd" d="M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z M${cx - r + o} ${cy - o}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z" />`;
+  // Crescent: a large outer arc from the top to the right, and a tighter arc back.
+  const inner = r * 0.8;
+  return svg`<path fill=${MOON} d="M${cx} ${cy - r}A${r} ${r} 0 1 0 ${cx + r} ${cy}A${inner} ${inner} 0 1 1 ${cx} ${cy - r}z" />`;
 }
 
 function cloud(dx = 0, dy = 0, scale = 1, color = CLOUD): SVGTemplateResult {
@@ -77,7 +77,7 @@ export function weatherSvg(condition: string | undefined, night = false): SVGTem
       case "clear-night":
         return moon(32, 32, 14);
       case "partlycloudy":
-        return svg`${night ? moon(24, 22, 10) : sun(24, 22, 9)}${cloud(4, 4, 0.95)}`;
+        return svg`${night ? moon(19, 21, 14) : sun(24, 22, 9)}${cloud(4, 4, 0.95)}`;
       case "cloudy":
         return svg`${cloud(-6, -8, 0.85, CLOUD_DARK)}${cloud(4, 2, 0.95)}`;
       case "fog":
