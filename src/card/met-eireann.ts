@@ -29,6 +29,10 @@ export interface MetEireannCardConfig {
   show_upcoming?: boolean;
   /** Colour gust values by strength. Default true. */
   gust_colors?: boolean;
+  /** Tap a day or an hour for that day's hourly forecast. Default true. */
+  day_popup?: boolean;
+  /** Source for pop-up hours the entity does not cover. Default "open-meteo". */
+  extra_hours?: "open-meteo" | "none";
   [key: string]: unknown;
 }
 
@@ -106,6 +110,9 @@ export function validateMetConfig(config: unknown): MetEireannCardConfig {
         throw new Error(`[met-eireann-live-card] '${key}' must be a number of 0 or more`);
       }
     }
+  }
+  if (cfg.extra_hours !== undefined && !["open-meteo", "none"].includes(String(cfg.extra_hours))) {
+    throw new Error("[met-eireann-live-card] 'extra_hours' must be open-meteo or none");
   }
   return cfg;
 }
@@ -239,30 +246,6 @@ export function levelInRange(
   return best;
 }
 
-const ICONS: Record<string, string> = {
-  "clear-night": "mdi:weather-night",
-  cloudy: "mdi:weather-cloudy",
-  exceptional: "mdi:alert-circle-outline",
-  fog: "mdi:weather-fog",
-  hail: "mdi:weather-hail",
-  lightning: "mdi:weather-lightning",
-  "lightning-rainy": "mdi:weather-lightning-rainy",
-  partlycloudy: "mdi:weather-partly-cloudy",
-  pouring: "mdi:weather-pouring",
-  rainy: "mdi:weather-rainy",
-  snowy: "mdi:weather-snowy",
-  "snowy-rainy": "mdi:weather-snowy-rainy",
-  sunny: "mdi:weather-sunny",
-  windy: "mdi:weather-windy",
-  "windy-variant": "mdi:weather-windy-variant",
-};
-
-export function conditionIcon(condition: string | undefined, night = false): string {
-  if (night && condition === "sunny") return ICONS["clear-night"];
-  if (night && condition === "partlycloudy") return "mdi:weather-night-partly-cloudy";
-  return ICONS[condition ?? ""] ?? "mdi:weather-cloudy-alert";
-}
-
 /** Minutes after local midnight. */
 function minuteOfDay(ms: number): number {
   const d = new Date(ms);
@@ -284,35 +267,67 @@ export function isNight(item: ForecastItem, hass: HomeAssistant | undefined): bo
   return m < minuteOfDay(rise) || m >= minuteOfDay(set);
 }
 
-/** Background colour for a temperature cell (cold blue → mild green/olive → hot red). */
-export function tempColor(t: number | undefined): string {
-  if (t === undefined) return "transparent";
-  const stops: Array<[number, [number, number, number]]> = [
-    [-5, [70, 110, 200]],
-    [0, [80, 160, 210]],
-    [5, [120, 160, 90]],
-    [10, [170, 170, 40]],
-    [15, [210, 170, 30]],
-    [20, [230, 130, 30]],
-    [28, [210, 50, 40]],
-  ];
-  if (t <= stops[0][0]) return `rgb(${stops[0][1].join(",")})`;
-  for (let i = 1; i < stops.length; i++) {
-    const [t1, c1] = stops[i];
+const TEMP_STOPS: Array<[number, [number, number, number]]> = [
+  [-5, [74, 84, 214]],
+  [0, [33, 132, 235]],
+  [5, [0, 165, 178]],
+  [10, [56, 168, 84]],
+  [15, [178, 176, 34]],
+  [19, [245, 158, 11]],
+  [23, [240, 104, 32]],
+  [28, [220, 42, 42]],
+];
+
+/** Temperature colour (°C): blue → teal → green → amber → red. */
+export function tempColor(t: number | undefined, alpha = 1): string {
+  if (t === undefined || !Number.isFinite(t)) return "transparent";
+  const css = (c: number[]) =>
+    alpha < 1 ? `rgba(${c.join(",")},${alpha})` : `rgb(${c.join(",")})`;
+  if (t <= TEMP_STOPS[0][0]) return css(TEMP_STOPS[0][1]);
+  for (let i = 1; i < TEMP_STOPS.length; i++) {
+    const [t1, c1] = TEMP_STOPS[i];
     if (t <= t1) {
-      const [t0, c0] = stops[i - 1];
+      const [t0, c0] = TEMP_STOPS[i - 1];
       const f = (t - t0) / (t1 - t0);
-      const c = c0.map((v, k) => Math.round(v + (c1[k] - v) * f));
-      return `rgb(${c.join(",")})`;
+      return css(c0.map((v, k) => Math.round(v + (c1[k] - v) * f)));
     }
   }
-  return `rgb(${stops[stops.length - 1][1].join(",")})`;
+  return css(TEMP_STOPS[TEMP_STOPS.length - 1][1]);
+}
+
+/** Temperature in °C from the entity's unit. */
+export function toCelsius(t: number | undefined, unit: string | undefined): number | undefined {
+  return t !== undefined && String(unit ?? "").includes("F") ? ((t - 32) * 5) / 9 : t;
+}
+
+/** Opacity of the blue rain fill, 0 (dry) to 0.9 (4 mm/h or more). */
+export function rainAlpha(mm: number | undefined): number {
+  if (mm === undefined || !(mm > 0)) return 0;
+  return Math.round(Math.min(0.9, 0.22 + 0.68 * Math.sqrt(Math.min(mm, 4) / 4)) * 100) / 100;
+}
+
+/** Mean wind colour (km/h), about Beaufort 0-2, 3, 4, 5, 6, 7+. */
+export function windColor(kmh: number | undefined): string | undefined {
+  if (kmh === undefined || !Number.isFinite(kmh)) return undefined;
+  if (kmh >= 50) return "#ff4d4d";
+  if (kmh >= 39) return "#ff8a3d";
+  if (kmh >= 29) return "#f5c53b";
+  if (kmh >= 20) return "#a4d44a";
+  if (kmh >= 12) return "#4fcf8a";
+  return "#3fc6d0";
 }
 
 /** Local midnight of the day containing ms. */
 export function startOfDay(ms: number): number {
   const d = new Date(ms);
   d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+/** Next local midnight (days are 23 or 25 hours long at a clock change). */
+export function endOfDay(ms: number): number {
+  const d = new Date(startOfDay(ms));
+  d.setDate(d.getDate() + 1);
   return d.getTime();
 }
 
@@ -372,7 +387,9 @@ export const GUST_BANDS: Array<[number, string]> = [
   [110, "#ff6d00"],
   [90, "#ffb300"],
   [70, "#ffd54f"],
-  [50, "#c5e1a5"],
+  [50, "#c3dc4b"],
+  [35, "#7ccb74"],
+  [20, "#4dbfb2"],
 ];
 
 export function gustColor(kmh: number | undefined): string | undefined {
