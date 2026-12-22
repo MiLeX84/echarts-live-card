@@ -2,6 +2,10 @@ import { CARD_TAG } from "./echarts-raw-card";
 import { STYLE_CARD_TAG } from "./style-card";
 import { WINDY_CARD_TAG } from "./windy-card";
 import { MET_CARD_TAG } from "./met-eireann-card";
+import "./flow-view";
+import "./glance-card";
+import "./rooms-card";
+import "./tiles-card";
 
 // Console banner (similar vibe to other HA custom cards)
 (() => {
