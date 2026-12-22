@@ -607,6 +607,94 @@ code in each warning's `regions`). A missing county file (HTTP 404, which Met É
 a note. Theme variables: `--met-tile-background` (day tiles, warnings) and `--met-label-background`
 (row labels), `--met-dialog-background` (day pop-up). Data: Met Éireann, under its open-data licence (attribution shown on the card).
 
+## Aurora Cards
+
+Three cards and one view type that share colours, number formats and actions. All are configured in YAML.
+
+### `live-flow-view`
+
+A view type with the same `sections:` as Home Assistant's sections view. Each section goes under the shortest column, so short sections leave no holes. Sections are never moved in the DOM, so maps and charts keep their state. Edit mode uses the native sections view.
+
+```yaml
+type: custom:live-flow-view
+max_columns: 4
+column_min_width: 340
+sections:
+  - type: grid
+    column_span: 2
+    min_grid_span: 2 # optional: 24 grid columns even on a phone
+    cards: []
+```
+
+### `live-glance-card`
+
+```yaml
+type: custom:live-glance-card
+greeting: true # or title: Energy
+ok_text: House is fine
+items:
+  - entity: sensor.battery_soc
+    name: Battery
+    icon: mdi:home-battery
+    color: battery
+    sub: { entity: input_number.target, prefix: "Target " }
+    tap: { navigate: /dashboard/energy }
+alerts:
+  - { entity: lock.front, state_not: locked, tone: alert, name: Front door, text: "{}", icon: mdi:lock-alert }
+  - { entities: [sensor.a_battery, sensor.b_battery], below: 30, tone: warn, text: "{}%", icon: mdi:battery-alert }
+```
+
+`ok_text` shows only when no alert is active and every `tone: alert` entity can be read.
+
+### `live-rooms-card`
+
+```yaml
+type: custom:live-rooms-card
+comfort: [18, 24]
+humidity_max: 65
+rooms:
+  - name: Office
+    icon: mdi:desk
+    temperature: sensor.office_temperature
+    humidity: sensor.office_humidity
+    lights: [light.desk, light.ceiling]
+    navigate: "#office"
+```
+
+Tap a room to navigate. Tap the lit-lights button to turn off only the lights that are on. Use `status:` (a value) for rooms without lights and `comfort: false` for places that should not be judged.
+
+### `live-tiles-card`
+
+```yaml
+type: custom:live-tiles-card
+title: Battery
+layout: tiles # or compact
+lock_entity: input_boolean.settings_unlocked
+items:
+  - { entity: sensor.soc, name: Charge, bar: { target: input_number.target }, spark: true, wide: true }
+  - { kind: toggle, entity: fan.office, name: Fan, details: true }
+  - { kind: setting, entity: input_number.reserve, name: Reserve }
+  - { kind: select, entity: input_select.mode, name: Mode }
+  - { kind: action, name: Unlock, icon: mdi:lock-open, tap: { service: lock.unlock, data: { entity_id: lock.front }, confirm: true } }
+```
+
+`lock_entity` is a guard against accidental taps, not access control. Actions with `confirm` need a second tap within 4 seconds. Press and hold opens the entity dialog.
+
+### Values
+
+Every value (`items`, `sub`, `status`) accepts:
+
+| Option | Meaning |
+| --- | --- |
+| `entity`, `attribute` | Source. MWh is shown as kWh. |
+| `template` | Jinja template instead of a state |
+| `unit`, `precision`, `map` | Display |
+| `format` | `time`, `day`, `datetime` or `relative` for dates |
+| `thresholds` | First match wins: `above`, `below`, `state`, `state_not`, with `tone` (`ok`, `warn`, `alert`, `info`, `off`) and optional `label` |
+| `stale_after`, `stale_attribute` | Hours after which the value is marked old |
+
+Colour names: `solar`, `battery`, `home`, `import`, `export`, `car`, `heat`, `water`, `light`, or any CSS colour.
+
 ## Recipes
 
 Settings that make charts behave well on phones and narrow cards.

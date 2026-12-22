@@ -1,8 +1,8 @@
 import { css, html, nothing, svg } from "lit";
 import type { HomeAssistant } from "./ha-types";
 import { AuroraElement, type TapConfig } from "./card/aurora-base";
-import { TONE_COLORS, readValue, sparkPath, toNumber } from "./card/aurora-core";
-import type { ValueConfig } from "./card/aurora-core";
+import { TONE_COLORS, matchThreshold, sparkPath, toNumber } from "./card/aurora-core";
+import type { Threshold, ValueConfig } from "./card/aurora-core";
 
 /**
  * live-tiles-card: one card for a whole group of values, switches and settings.
@@ -14,7 +14,13 @@ interface TileItem extends ValueConfig {
   name: string;
   icon?: string;
   color?: string;
-  kind?: "value" | "toggle" | "setting" | "action";
+  kind?: "value" | "toggle" | "setting" | "select" | "action";
+  /** Toggle: only the switch toggles, the rest of the tile opens the dialog. */
+  details?: boolean;
+  /** Second line of a toggle or setting. */
+  hint?: string;
+  /** Show the item only while this matches. */
+  show_if?: Omit<Threshold, "tone"> & { entity: string };
   /** Bar under the value. */
   bar?: { min?: number; max?: number; target?: string };
   spark?: boolean;
@@ -50,6 +56,7 @@ export class LiveTilesCard extends AuroraElement<TilesConfig> {
 
   public connectedCallback(): void {
     super.connectedCallback();
+    this._loaded = false;
     this._timer = setInterval(() => void this._loadSparks(), 300_000);
   }
 
@@ -63,12 +70,17 @@ export class LiveTilesCard extends AuroraElement<TilesConfig> {
     return [
       ...(c?.lock_entity ? [c.lock_entity] : []),
       ...(c?.items ?? []).flatMap((i) =>
-        [i.entity, i.sub?.entity, i.bar?.target].filter((e): e is string => !!e),
+        [i.entity, i.sub?.entity, i.bar?.target, i.show_if?.entity].filter((e): e is string => !!e),
       ),
     ];
   }
 
+  protected values() {
+    return (this._config?.items ?? []).flatMap((i) => [i, i.sub]);
+  }
+
   protected updated(): void {
+    super.updated();
     if (this.hass && !this._loaded) {
       this._loaded = true;
       void this._loadSparks();
@@ -77,7 +89,7 @@ export class LiveTilesCard extends AuroraElement<TilesConfig> {
 
   /** One statistics call for all sparklines of the card, 24 h at 5 min. */
   private async _loadSparks(): Promise<void> {
-    const ids = this._config?.items.filter((i) => i.spark).map((i) => i.entity) ?? [];
+    const ids = (this._config?.items ?? []).flatMap((i) => (i.spark && i.entity ? [i.entity] : []));
     if (!ids.length || !this.hass?.callWS) return;
     try {
       const res = await this.hass.callWS<Record<string, StatRow[]>>({
@@ -118,51 +130,71 @@ export class LiveTilesCard extends AuroraElement<TilesConfig> {
   private _tile(i: TileItem) {
     const states = this.hass!.states;
     const c = this._config!;
-    const st = states[i.entity];
-    const r = readValue(states, i);
+    const entity = i.entity ?? "";
+    const st = states[entity];
+    const r = this.read(i);
     const kind = i.kind ?? "value";
     const on = kind === "toggle" && st?.state === "on";
     const unlocked = !c.lock_entity || states[c.lock_entity]?.state === "on";
     const base = this.roleColor(i.color);
     const color = r.tone ? TONE_COLORS[r.tone] : base;
-    const sub = i.sub ? readValue(states, i.sub) : undefined;
+    const sub = i.sub ? this.read(i.sub) : undefined;
     const note =
       r.stale ??
       r.toneLabel ??
-      (sub ? `${i.sub?.prefix ?? ""}${sub.text}${sub.unit ? ` ${sub.unit}` : ""}` : undefined);
-    const spark = i.spark ? sparkPath(this._sparks[i.entity] ?? [], 100, 28) : "";
+      (sub ? `${i.sub?.prefix ?? ""}${sub.text}${sub.unit ? ` ${sub.unit}` : ""}` : i.hint);
+    const spark = i.spark ? sparkPath(this._sparks[entity] ?? [], 100, 28) : "";
+    const toggleTap: TapConfig = {
+      service: "homeassistant.toggle",
+      data: { entity_id: entity },
+      confirm: i.tap?.confirm,
+    };
+    const toggle = (ev?: Event) => unlocked && this.act(toggleTap, ev);
+    const armed = this.isArmed(kind === "toggle" ? toggleTap : i.tap);
+    const openInfo = entity ? { more_info: entity } : undefined;
     const click = () => {
-      if (kind === "toggle") {
-        if (unlocked) {
-          this.act({
-            service: "homeassistant.toggle",
-            data: { entity_id: i.entity },
-            confirm: i.tap?.confirm,
-          });
-        }
-      } else this.act(i.tap ?? { more_info: i.entity });
+      if (this.wasHeld()) return;
+      if (kind === "toggle" && !i.details) toggle();
+      else if (kind === "toggle") this.act(openInfo);
+      else if ((kind === "setting" || kind === "select") && !unlocked) return;
+      else this.act(i.tap ?? openInfo);
     };
     const attrs = st?.attributes ?? {};
     const slider = kind === "setting" && unlocked && r.num !== undefined;
-    const cls = `tile glass ${on ? "on" : ""} ${i.wide || slider ? "wide" : ""} ${r.stale ? "stale" : ""}`;
+    const options =
+      kind === "select" && unlocked ? (attrs.options as string[] | undefined) : undefined;
+    const cls = `tile glass ${on ? "on" : ""} ${i.wide || slider ? "wide" : ""} ${armed ? "armed" : ""} ${r.stale ? "stale" : ""}`;
     return html`<div class=${cls} style="--c:${color};--b:${base}">
       <button
         class="open"
         aria-label=${i.name}
         aria-pressed=${kind === "toggle" ? String(on) : nothing}
+        @pointerdown=${() => this.holdStart(i.entity)}
+        @pointerup=${() => this.holdEnd()}
+        @pointercancel=${() => this.holdEnd()}
+        @pointerleave=${() => this.holdEnd()}
         @click=${click}
       ></button>
       <span class="label">
         ${i.icon ? html`<ha-icon .icon=${i.icon}></ha-icon>` : nothing}<span
           class=${kind === "action" ? "t strong" : "t"}
-          >${i.name}</span
+          >${armed ? "Tap again to confirm" : i.name}</span
         >
       </span>
       ${kind === "action"
         ? nothing
         : kind === "toggle"
-          ? html`<span class="sw ${on ? "on" : ""} ${unlocked ? "" : "locked"}"></span>`
-          : html`<span class="val num ${r.tone ? "toned" : ""}"
+          ? i.details
+            ? html`<button
+                class="sw hit ${on ? "on" : ""}"
+                aria-label="Switch ${i.name}"
+                @click=${toggle}
+              ></button>`
+            : html`<span class="sw ${on ? "on" : ""} ${unlocked ? "" : "locked"}"></span>`
+          : html`<span
+              class="val num ${r.tone ? "toned" : ""} ${r.num === undefined && r.text.length > 18
+                ? "text"
+                : ""}"
               >${r.text}${r.unit ? html`<small>${r.unit}</small>` : nothing}</span
             >`}
       ${note
@@ -179,10 +211,24 @@ export class LiveTilesCard extends AuroraElement<TilesConfig> {
             .value=${String(r.num)}
             @change=${(ev: Event) =>
               this.act({
-                service: `${i.entity.split(".")[0]}.set_value`,
-                data: { entity_id: i.entity, value: Number((ev.target as HTMLInputElement).value) },
+                service: `${entity.split(".")[0]}.set_value`,
+                data: { entity_id: entity, value: Number((ev.target as HTMLInputElement).value) },
               })}
           />`
+        : nothing}
+      ${options
+        ? html`<select
+            aria-label=${i.name}
+            @change=${(ev: Event) =>
+              this.act({
+                service: `${entity.split(".")[0]}.select_option`,
+                data: { entity_id: entity, option: (ev.target as HTMLSelectElement).value },
+              })}
+          >
+            ${options.map(
+              (o) => html`<option .value=${o} ?selected=${o === st?.state}>${o}</option>`,
+            )}
+          </select>`
         : nothing}
       ${spark
         ? svg`<svg viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><path class="area" d="${spark}L100 28L0 28Z"/><path class="line" d=${spark} /></svg>`
@@ -211,7 +257,13 @@ export class LiveTilesCard extends AuroraElement<TilesConfig> {
           : nothing}
       </div>
       <div class=${c.layout === "compact" ? "grid compact glass" : "grid"}>
-        ${c.items.map((i) => this._tile(i))}
+        ${c.items
+          .filter((i) => {
+            if (!i.show_if) return true;
+            const s = this.hass!.states[i.show_if.entity]?.state ?? "";
+            return !!matchThreshold(s, toNumber(s), [{ ...i.show_if, tone: "info" }]);
+          })
+          .map((i) => this._tile(i))}
       </div>`;
   }
 
@@ -230,7 +282,7 @@ export class LiveTilesCard extends AuroraElement<TilesConfig> {
         font-size: 14px;
         color: var(--soft);
         min-height: 44px;
-        margin: -10px 4px 0;
+        margin: -10px 4px 0 auto;
         --mdc-icon-size: 17px;
       }
       .open-lock {
@@ -271,6 +323,8 @@ export class LiveTilesCard extends AuroraElement<TilesConfig> {
       .open {
         position: absolute;
         inset: 0;
+        width: 100%;
+        height: 100%;
         border-radius: inherit;
       }
       .label {
@@ -295,6 +349,37 @@ export class LiveTilesCard extends AuroraElement<TilesConfig> {
         font-weight: 650;
         line-height: 1.25;
         overflow-wrap: anywhere;
+      }
+      .val.text {
+        font-size: 15px;
+        font-weight: 500;
+        line-height: 1.45;
+      }
+      .armed {
+        background: rgba(255, 159, 67, 0.25);
+        border-color: #ff9f43;
+      }
+      /* native picker laid over the whole tile */
+      select {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        opacity: 0;
+        font-size: 16px;
+        cursor: pointer;
+      }
+      option {
+        color: #14162a;
+        background: #fff;
+      }
+      .tile:has(select) .val::after {
+        content: "▾";
+        margin-inline-start: 6px;
+        opacity: 0.6;
+      }
+      .tile:has(select:focus-visible) {
+        outline: 2px solid #fff;
       }
       .val.toned,
       .flag {
@@ -378,6 +463,14 @@ export class LiveTilesCard extends AuroraElement<TilesConfig> {
         background: rgba(255, 255, 255, 0.18);
         position: relative;
         pointer-events: none;
+      }
+      .sw.hit {
+        pointer-events: auto;
+      }
+      .sw.hit::before {
+        content: "";
+        position: absolute;
+        inset: -17px -14px -17px -22px;
       }
       .sw::after {
         content: "";

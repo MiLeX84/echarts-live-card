@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ageLabel,
   flowColumns,
+  formatDate,
   flowLayout,
   matchThreshold,
   readValue,
@@ -88,4 +89,27 @@ it("labels age and draws sparklines", () => {
   expect(ageLabel(68 * 3_600_000)).toBe("3 days old");
   expect(sparkPath([1], 100, 28)).toBe("");
   expect(sparkPath([1, 2], 100, 28)).toMatch(/^M0.0 .*L100.0 /);
+});
+
+describe("formatDate", () => {
+  it("handles HA date forms", () => {
+    const at = new Date(2026, 11, 22, 10, 45).getTime();
+    expect(formatDate("04:20:00", "time", at)).toBe("04:20");
+    expect(formatDate("2026-12-23 06:00:00", "day", at)).toBe("Tomorrow");
+    expect(formatDate("2026-12-22 09:00:43", "datetime", at)).toBe("Today, 09:00");
+    expect(formatDate("2026-12-13 10:32:01", "relative", at)).toBe("9 days ago");
+    expect(formatDate("unclear", "day", at)).toBeUndefined();
+  });
+});
+
+it("reads templates and state_not", () => {
+  const r = readValue({}, { template: "{{ x }}", unit: "€", precision: 2 }, now, "-2.488");
+  expect(r.text).toBe("-€2.49");
+  expect(readValue({}, { template: "{{ x }}" }, now).available).toBe(false);
+  expect(
+    matchThreshold("unavailable", undefined, [{ state_not: "locked", tone: "alert" }]),
+  ).toBeTruthy();
+  expect(
+    matchThreshold("locked", undefined, [{ state_not: "locked", tone: "alert" }]),
+  ).toBeUndefined();
 });

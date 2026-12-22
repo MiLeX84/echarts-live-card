@@ -19,6 +19,7 @@ Fork of [rsr5/lovelace-echarts-raw-card](https://github.com/rsr5/lovelace-echart
 | Styling | `live-style-card` wrapper (any card) + `frameless` / `variables` on the chart card: CSS custom properties only; wrapper variables and its `bar` overlay can be Jinja templates (one `render_template` subscription per card, only while on screen) | `src/style-card.ts`, `src/card/style-vars.ts`, `src/card/style-templates.ts` |
 | Windy | `windy-live-card`: Windy embed map with lock and reset buttons; URL built from config | `src/windy-card.ts`, `src/card/windy-url.ts` |
 | Met Éireann | `met-eireann-live-card`: met.ie-style day row, hourly strip and warnings (feed fetched in the browser), day pop-up with Open-Meteo for hours the entity lacks | `src/met-eireann-card.ts`, `src/card/met-eireann.ts`, `src/card/open-meteo.ts` |
+| Aurora | `live-flow-view` (view type), `live-glance-card`, `live-rooms-card`, `live-tiles-card`; shared logic DOM-free and tested | `src/flow-view.ts`, `src/*-card.ts`, `src/card/aurora-*.ts` |
 | Source maps | Release builds use hidden source maps; `.map` attached to the release (upstream issue #1) | `vite.config.ts`, `release.yml` |
 | Statistics | `units` passed to `recorder/statistics_during_period`, part of the cache key | `src/statistics/fetch.ts`, `src/types.ts` |
 | Release | Version-driven: push to `main` publishes `v<version>`, push to `beta/**` a pre-release; `echarts-live-card.js` attached | `.github/workflows/release.yml` |

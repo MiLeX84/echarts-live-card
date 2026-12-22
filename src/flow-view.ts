@@ -10,11 +10,16 @@ import { flowColumns, flowLayout } from "./card/aurora-core";
  *
  *   type: custom:live-flow-view
  *   max_columns: 4
+ *   (section) min_grid_span: 2   -> 24 grid columns even on a phone, so two
+ *                                   `columns: 12` cards fit side by side
  *   column_min_width: 340
  */
 export const FLOW_VIEW_TAG = "live-flow-view";
 
-type SectionEl = HTMLElement & { config?: { column_span?: number }; hidden: boolean };
+type SectionEl = HTMLElement & {
+  config?: { column_span?: number; min_grid_span?: number };
+  hidden: boolean;
+};
 interface FlowViewConfig {
   max_columns?: number;
   column_min_width?: number;
@@ -111,7 +116,14 @@ export class LiveFlowView extends LitElement {
     const spans = this.sections.map((s) => Math.min(s.config?.column_span ?? 1, columns));
     const colW = (width - gap * (columns - 1)) / columns;
     // Widths first: heights depend on them.
-    els.forEach((el, i) => (el.style.width = `${colW * spans[i] + gap * (spans[i] - 1)}px`));
+    els.forEach((el, i) => {
+      el.style.width = `${colW * spans[i] + gap * (spans[i] - 1)}px`;
+      // HA's grid section sizes its columns from this (12 per section column).
+      el.style.setProperty(
+        "--column-span",
+        String(Math.max(spans[i], this.sections[i]?.config?.min_grid_span ?? 1)),
+      );
+    });
     const items = els.map((el, i) => ({
       height: this.sections[i]?.hidden ? 0 : el.offsetHeight,
       span: spans[i],

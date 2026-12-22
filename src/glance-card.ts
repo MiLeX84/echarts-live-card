@@ -1,6 +1,6 @@
 import { css, html, nothing } from "lit";
 import { AuroraElement, type TapConfig } from "./card/aurora-base";
-import { TONE_COLORS, matchThreshold, readValue, toNumber } from "./card/aurora-core";
+import { TONE_COLORS, matchThreshold, toNumber } from "./card/aurora-core";
 import type { Threshold, Tone, ValueConfig } from "./card/aurora-core";
 
 /**
@@ -17,8 +17,10 @@ interface GlanceItem extends ValueConfig {
   tap?: TapConfig;
 }
 interface AlertItem extends Threshold {
-  entity: string;
-  name: string;
+  entity?: string;
+  /** Same check on many sensors, one alert each (name defaults to the friendly name). */
+  entities?: string[];
+  name?: string;
   icon: string;
   /** Text after the name; {} is the state, {attr} an attribute. */
   text?: string;
@@ -43,9 +45,19 @@ export class LiveGlanceCard extends AuroraElement<GlanceConfig> {
   protected watched(): string[] {
     const c = this._config;
     return [
-      ...(c?.items ?? []).flatMap((i) => (i.sub ? [i.entity, i.sub.entity] : [i.entity])),
-      ...(c?.alerts ?? []).map((a) => a.entity),
+      ...(c?.items ?? []).flatMap((i) => [i.entity, i.sub?.entity].filter((e): e is string => !!e)),
+      ...this._alerts().map((a) => a.entity),
     ];
+  }
+
+  protected values() {
+    return (this._config?.items ?? []).flatMap((i) => [i, i.sub]);
+  }
+
+  private _alerts(): (AlertItem & { entity: string })[] {
+    return (this._config?.alerts ?? []).flatMap((a) =>
+      (a.entities ?? (a.entity ? [a.entity] : [])).map((entity) => ({ ...a, entity })),
+    );
   }
 
   private _title(): string | undefined {
@@ -56,7 +68,7 @@ export class LiveGlanceCard extends AuroraElement<GlanceConfig> {
 
   /** {} = state, {name} = attribute (lists are joined). */
   private _text(a: AlertItem): string {
-    const st = this.hass?.states[a.entity];
+    const st = this.hass?.states[a.entity ?? ""];
     return (a.text ?? "").replace(/\{(\w*)\}/g, (_m, key: string) => {
       const v = key ? st?.attributes[key] : st?.state;
       return Array.isArray(v) ? v.join(", ") : String(v ?? "");
@@ -67,7 +79,14 @@ export class LiveGlanceCard extends AuroraElement<GlanceConfig> {
     const c = this._config;
     if (!c || !this.hass) return nothing;
     const states = this.hass.states;
-    const active = (c.alerts ?? [])
+    const all = this._alerts();
+    // "All fine" is only true when every critical sensor can be read.
+    const offline = all.filter(
+      (a) =>
+        a.tone === "alert" &&
+        ["unavailable", "unknown", undefined].includes(states[a.entity]?.state),
+    );
+    const active = all
       .filter((a) => {
         const s = states[a.entity]?.state;
         return s !== undefined && !!matchThreshold(s, toNumber(s), [a]);
@@ -75,11 +94,19 @@ export class LiveGlanceCard extends AuroraElement<GlanceConfig> {
       .sort((a, b) => RANK[a.tone] - RANK[b.tone]);
     return html`<div class="top">
         <h1>${this._title()}</h1>
-        ${c.alerts && !active.length
-          ? html`<span class="allok"
-              ><ha-icon .icon=${"mdi:check-circle"}></ha-icon>${c.ok_text ?? "All good"}</span
-            >`
-          : nothing}
+        ${c.alerts && offline.length
+          ? html`<button
+              class="allok offline"
+              @click=${() => this.act({ more_info: offline[0].entity })}
+            >
+              <ha-icon .icon=${"mdi:lan-disconnect"}></ha-icon>${offline.length} status
+              ${offline.length === 1 ? "sensor" : "sensors"} offline
+            </button>`
+          : c.alerts && !active.length
+            ? html`<span class="allok"
+                ><ha-icon .icon=${"mdi:check-circle"}></ha-icon>${c.ok_text ?? "All good"}</span
+              >`
+            : nothing}
       </div>
       ${active.length
         ? html`<div class="alerts">
@@ -91,20 +118,23 @@ export class LiveGlanceCard extends AuroraElement<GlanceConfig> {
                   @click=${() => this.act(a.tap ?? { more_info: a.entity })}
                 >
                   <ha-icon .icon=${a.icon}></ha-icon>
-                  <span><b>${a.name}</b> ${this._text(a)}</span>
+                  <span
+                    ><b>${a.name ?? states[a.entity]?.attributes.friendly_name ?? a.entity}</b>
+                    ${this._text(a)}</span
+                  >
                 </button>`,
             )}
           </div>`
         : nothing}
       <div class="items" style="--n:${c.items?.length ?? 1}">
         ${(c.items ?? []).map((i) => {
-          const r = readValue(states, i);
-          const s = i.sub ? readValue(states, i.sub) : undefined;
+          const r = this.read(i);
+          const s = i.sub ? this.read(i.sub) : undefined;
           const tone = r.tone ? TONE_COLORS[r.tone] : undefined;
           return html`<button
             class="item glass"
             style="--c:${this.roleColor(i.color)}"
-            @click=${() => this.act(i.tap ?? { more_info: i.entity })}
+            @click=${() => this.act(i.tap ?? (i.entity ? { more_info: i.entity } : undefined))}
           >
             <span class="label"
               ><ha-icon .icon=${i.icon}></ha-icon><span class="one">${i.name}</span></span
@@ -147,6 +177,9 @@ export class LiveGlanceCard extends AuroraElement<GlanceConfig> {
         font-size: 15px;
         color: #5ad48a;
         --mdc-icon-size: 18px;
+      }
+      .offline {
+        color: #ff9f43;
       }
       .alerts {
         display: flex;

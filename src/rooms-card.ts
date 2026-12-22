@@ -1,6 +1,6 @@
 import { css, html, nothing } from "lit";
 import { AuroraElement } from "./card/aurora-base";
-import { TONE_COLORS, readValue } from "./card/aurora-core";
+import { TONE_COLORS } from "./card/aurora-core";
 import type { ValueConfig } from "./card/aurora-core";
 
 /**
@@ -47,12 +47,16 @@ export class LiveRoomsCard extends AuroraElement<RoomsConfig> {
     );
   }
 
+  protected values() {
+    return (this._config?.rooms ?? []).map((r) => r.status);
+  }
+
   private _room(room: Room) {
     const states = this.hass!.states;
     const c = this._config!;
     const range = room.comfort === false ? undefined : (room.comfort ?? c.comfort ?? [18, 24]);
     const t = room.temperature
-      ? readValue(states, {
+      ? this.read({
           entity: room.temperature,
           precision: 1,
           thresholds: range && [
@@ -62,7 +66,7 @@ export class LiveRoomsCard extends AuroraElement<RoomsConfig> {
         })
       : undefined;
     const h = room.humidity
-      ? readValue(states, {
+      ? this.read({
           entity: room.humidity,
           precision: 0,
           thresholds:
@@ -78,10 +82,18 @@ export class LiveRoomsCard extends AuroraElement<RoomsConfig> {
         })
       : undefined;
     const lit = (room.lights ?? []).filter((l) => states[l]?.state === "on");
-    const st = room.status ? readValue(states, room.status) : undefined;
+    const st = room.status ? this.read(room.status) : undefined;
     const open = () => this.act({ navigate: room.navigate });
     return html`<div class="room glass ${lit.length ? "lit" : ""}">
-      <button class="open" aria-label="Open ${room.name}" @click=${open}></button>
+      <button
+        class="open"
+        aria-label="Open ${room.name}"
+        @pointerdown=${() => this.holdStart(room.temperature)}
+        @pointerup=${() => this.holdEnd()}
+        @pointercancel=${() => this.holdEnd()}
+        @pointerleave=${() => this.holdEnd()}
+        @click=${() => this.wasHeld() || open()}
+      ></button>
       <span class="name"
         ><ha-icon .icon=${room.icon}></ha-icon><span class="one">${room.name}</span></span
       >
@@ -162,6 +174,8 @@ export class LiveRoomsCard extends AuroraElement<RoomsConfig> {
       .open {
         position: absolute;
         inset: 0;
+        width: 100%;
+        height: 100%;
         border-radius: inherit;
       }
       .name {

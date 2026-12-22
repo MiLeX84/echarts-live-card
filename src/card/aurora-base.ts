@@ -1,23 +1,123 @@
 import { LitElement, css, html, nothing } from "lit";
 import type { HomeAssistant } from "../ha-types";
-import { ROLE_COLORS } from "./aurora-core";
+import { ROLE_COLORS, readValue, type Reading, type ValueConfig } from "./aurora-core";
+import { composeTemplate, parseTemplateResult } from "./style-templates";
 
 export interface TapConfig {
   navigate?: string;
   more_info?: string;
   service?: string;
   data?: Record<string, unknown>;
-  confirm?: string;
+  /** Ask for a second tap. */
+  confirm?: string | boolean;
 }
 
 /** Base class: config, entity-filtered updates, actions and the shared glass look. */
 export abstract class AuroraElement<C> extends LitElement {
-  static properties = { hass: { attribute: false }, _config: { state: true } };
+  static properties = {
+    hass: { attribute: false },
+    _config: { state: true },
+    _rendered: { state: true },
+    _armed: { state: true },
+  };
 
   public hass?: HomeAssistant;
   protected _config?: C;
 
+  private _rendered: Record<string, string> = {};
+  private _sub?: Promise<() => Promise<void>>;
+  private _subTemplate?: string;
+  /** Tap waiting for its second, confirming tap. */
+  protected _armed?: TapConfig;
+  private _armTimer?: ReturnType<typeof setTimeout>;
+  private _holdTimer?: ReturnType<typeof setTimeout>;
+  private _held = false;
+
   protected abstract watched(): string[];
+  /** Every value the card shows; used to find templates. */
+  protected abstract values(): (ValueConfig | undefined)[];
+
+  protected read(cfg: ValueConfig): Reading {
+    return readValue(
+      this.hass?.states,
+      cfg,
+      Date.now(),
+      cfg.template ? this._rendered[cfg.template] : undefined,
+    );
+  }
+
+  public connectedCallback(): void {
+    super.connectedCallback();
+    this.syncTemplates();
+  }
+
+  public disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this._dropTemplates();
+    clearTimeout(this._armTimer);
+    clearTimeout(this._holdTimer);
+    this._armed = undefined;
+  }
+
+  protected updated(): void {
+    this.syncTemplates();
+  }
+
+  /** One render_template subscription per card, open only while it is on screen. */
+  protected syncTemplates(): void {
+    const list = [...new Set(this.values().flatMap((v) => (v?.template ? [v.template] : [])))];
+    const want =
+      this.isConnected && this.hass?.connection
+        ? composeTemplate(Object.fromEntries(list.map((t, i) => [`t${i}`, t])))
+        : undefined;
+    if (want === this._subTemplate) return;
+    this._dropTemplates();
+    if (!want) return;
+    this._subTemplate = want;
+    this._sub = this.hass!.connection!.subscribeMessage<{ result?: unknown; error?: string }>(
+      (msg) => {
+        if (this._subTemplate !== want) return;
+        if (msg.error !== undefined) console.warn("[aurora card] template error:", msg.error);
+        else {
+          const res = parseTemplateResult(msg.result);
+          this._rendered = Object.fromEntries(list.map((t, i) => [t, res[`t${i}`] ?? ""]));
+        }
+      },
+      { type: "render_template", template: want, strict: false, report_errors: true },
+    ).catch((err: unknown) => {
+      console.warn("[aurora card] template subscription failed:", err);
+      return async () => {};
+    });
+  }
+
+  private _dropTemplates(): void {
+    const sub = this._sub;
+    this._sub = undefined;
+    this._subTemplate = undefined;
+    void sub?.then((off) => off().catch(() => undefined));
+  }
+
+  /** Press and hold opens the entity dialog. */
+  protected holdStart(entity?: string): void {
+    this._held = false;
+    clearTimeout(this._holdTimer);
+    if (!entity) return;
+    this._holdTimer = setTimeout(() => {
+      this._held = true;
+      this.act({ more_info: entity });
+    }, 550);
+  }
+
+  protected holdEnd(): void {
+    clearTimeout(this._holdTimer);
+  }
+
+  /** True once after a hold, so that the click that follows does nothing. */
+  protected wasHeld(): boolean {
+    const held = this._held;
+    this._held = false;
+    return held;
+  }
 
   protected shouldUpdate(changed: Map<string, unknown>): boolean {
     if (changed.size > 1 || !changed.has("hass")) return true;
@@ -46,13 +146,17 @@ export abstract class AuroraElement<C> extends LitElement {
     ev?.stopPropagation();
     if (!tap) return;
     if (tap.navigate) {
-      if (tap.navigate.startsWith("#")) location.hash = tap.navigate;
-      else {
-        history.pushState(null, "", tap.navigate);
-        window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
-      }
+      history.pushState(null, "", tap.navigate);
+      window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
     } else if (tap.service) {
-      if (tap.confirm && !window.confirm(tap.confirm)) return;
+      if (tap.confirm && this._armed?.service !== tap.service + JSON.stringify(tap.data)) {
+        // No browser dialogs: the tile asks for a second tap instead.
+        this._armed = { service: tap.service + JSON.stringify(tap.data) };
+        clearTimeout(this._armTimer);
+        this._armTimer = setTimeout(() => (this._armed = undefined), 4000);
+        return;
+      }
+      this._armed = undefined;
       const [domain, service] = tap.service.split(".", 2);
       void this.hass?.callService?.(domain, service, tap.data);
     } else if (tap.more_info) {
@@ -64,6 +168,10 @@ export abstract class AuroraElement<C> extends LitElement {
         }),
       );
     }
+  }
+
+  protected isArmed(tap?: TapConfig): boolean {
+    return !!tap?.service && this._armed?.service === tap.service + JSON.stringify(tap.data);
   }
 
   public getCardSize(): number {
@@ -99,6 +207,10 @@ export abstract class AuroraElement<C> extends LitElement {
       margin: 0;
       cursor: pointer;
       -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
     }
     button:focus-visible {
       outline: 2px solid #fff;
