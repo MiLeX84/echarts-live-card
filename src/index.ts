@@ -2,6 +2,10 @@ import { CARD_TAG } from "./echarts-raw-card";
 import { STYLE_CARD_TAG } from "./style-card";
 import { WINDY_CARD_TAG } from "./windy-card";
 import { MET_CARD_TAG } from "./met-eireann-card";
+import "./flow-view"; // a view `type`, so no card-picker entry
+import { GLANCE_CARD_TAG } from "./glance-card";
+import { ROOMS_CARD_TAG } from "./rooms-card";
+import { TILES_CARD_TAG } from "./tiles-card";
 
 // Console banner (similar vibe to other HA custom cards)
 (() => {
@@ -57,3 +61,20 @@ import { MET_CARD_TAG } from "./met-eireann-card";
     "met.ie-style hourly strip, day row and Met Éireann warnings (current and upcoming) for a weather entity.",
   documentationURL: "https://github.com/MiLeX84/echarts-live-card#met-%C3%A9ireann-live-card",
 });
+for (const [type, name, description] of [
+  [GLANCE_CARD_TAG, "Live Glance Card", "Page title, key values and one place for alerts."],
+  [
+    ROOMS_CARD_TAG,
+    "Live Rooms Card",
+    "Equal room tiles: temperature, humidity and a lights button.",
+  ],
+  [TILES_CARD_TAG, "Live Tiles Card", "Values, switches and settings with thresholds and a lock."],
+]) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- HA global window.customCards is untyped
+  (window as any).customCards.push({
+    type,
+    name,
+    description,
+    documentationURL: "https://github.com/MiLeX84/echarts-live-card#aurora-cards",
+  });
+}
