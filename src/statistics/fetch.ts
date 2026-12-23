@@ -1,14 +1,15 @@
 import type { HomeAssistant } from "../ha-types";
 import type { StatisticsGenerator, StatisticsMode, StatisticType } from "../types";
 import { normalizeEntitySpec, parseTime } from "../tokens/entity";
+import { STATISTICS_CACHE_SECONDS } from "../history/cache-ttl";
 
 /* ------------------------------------------------------------------
  * HA WebSocket statistics response shape
  * ------------------------------------------------------------------ */
 
 interface StatisticsRecord {
-  start: string; // ISO timestamp for the period start
-  end: string;
+  start: string | number; // period start: epoch ms, ISO text on old HA versions
+  end: string | number;
   mean?: number | null;
   min?: number | null;
   max?: number | null;
@@ -47,6 +48,7 @@ export function statisticsCacheKey(
     JSON.stringify(spec.series_overrides ?? {}),
     spec.name_from ?? "friendly_name",
     JSON.stringify(validUnits(spec.units) ?? {}),
+    spec.round ?? "",
   ].join("|");
 }
 
@@ -79,7 +81,7 @@ export async function fetchStatistics({
   cache,
   nowMs,
 }: FetchStatisticsArgs): Promise<unknown> {
-  const cacheSeconds = spec.cache_seconds ?? 300;
+  const cacheSeconds = spec.cache_seconds ?? STATISTICS_CACHE_SECONDS;
   const period = spec.period ?? "day";
   const statType: StatisticType = spec.stat_type ?? "change";
   const days = spec.days ?? 14;
@@ -112,6 +114,11 @@ export async function fetchStatistics({
       "[echarts-raw-card] $statistics requires hass.callWS — ensure HA version >= 2023.8",
     );
   }
+
+  const decimals = spec.round;
+  const factor =
+    10 ** (Number.isInteger(decimals) && decimals! >= 0 && decimals! <= 10 ? decimals! : 2);
+  const rounded = (n: number) => Math.round(n * factor) / factor;
 
   const units = validUnits(spec.units);
   const response = await hass.callWS<StatisticsResponse>({
@@ -146,7 +153,7 @@ export async function fetchStatistics({
       const ts = new Date(rec.start).getTime();
       const val = rec[statType];
       if (val == null || !Number.isFinite(val)) continue;
-      perEntity[id].push([ts, Math.round(val * 100) / 100]);
+      perEntity[id].push([ts, rounded(val)]);
     }
   }
 
@@ -163,7 +170,7 @@ export async function fetchStatistics({
     result = entityIds.map((id) => {
       const displayName = idToName.get(id) ?? id;
       const total = (perEntity[id] ?? []).reduce((sum, [, v]) => sum + v, 0);
-      return { name: displayName, value: Math.round(total * 100) / 100 };
+      return { name: displayName, value: rounded(total) };
     });
   } else {
     // series mode

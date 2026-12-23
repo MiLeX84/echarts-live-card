@@ -36,6 +36,13 @@ interface GlanceConfig {
 const RANK: Record<Tone, number> = { alert: 0, warn: 1, info: 2, ok: 3, off: 4 };
 
 export class LiveGlanceCard extends AuroraElement<GlanceConfig> {
+  public static getStubConfig(): Record<string, unknown> {
+    return {
+      greeting: true,
+      items: [{ name: "Sun", entity: "sun.sun", icon: "mdi:white-balance-sunny", color: "solar" }],
+    };
+  }
+
   public setConfig(config: GlanceConfig): void {
     if (!config.items && !config.alerts)
       throw new Error("live-glance-card: items or alerts needed");

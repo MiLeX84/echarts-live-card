@@ -1,4 +1,20 @@
 import type { HomeAssistant } from "../ha-types";
+import { isDataGenerator, isTokenObject } from "../tokens/guards";
+import { normalizeEntitySpec } from "../tokens/entity";
+
+/** Entities whose current value is drawn ($entity and $data), as opposed to fetched history. */
+export function collectLiveEntities(option: unknown): Set<string> {
+  const out = new Set<string>();
+  const walk = (v: unknown): void => {
+    if (!v || typeof v !== "object") return;
+    if (isTokenObject(v)) out.add(v.$entity);
+    else if (isDataGenerator(v)) {
+      for (const e of v.$data.entities ?? []) out.add(normalizeEntitySpec(e).id);
+    } else Object.values(v).forEach(walk);
+  };
+  walk(option);
+  return out;
+}
 
 export function shouldUpdateForHassChange(
   hass: HomeAssistant | undefined,

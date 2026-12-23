@@ -10,7 +10,7 @@ export interface MetEireannCardConfig {
   /** Weather entity with hourly (and optionally daily) forecasts, e.g. the Met Éireann integration. */
   entity: string;
   title?: string;
-  /** Met Éireann warning region code, e.g. EI04 (Cork). Fetched from met.ie in the browser. */
+  /** Met Éireann warning region code, e.g. EI07. Fetched from met.ie in the browser. */
   region?: string;
   /** Full warnings feed URL; overrides `region`. */
   warnings_url?: string;
@@ -98,7 +98,7 @@ export function validateMetConfig(config: unknown): MetEireannCardConfig {
     throw new Error("[met-eireann-live-card] 'entity' must be a weather entity");
   }
   if (cfg.region !== undefined && !/^[A-Za-z0-9_-]+$/.test(String(cfg.region))) {
-    throw new Error("[met-eireann-live-card] 'region' must be a code like EI04");
+    throw new Error("[met-eireann-live-card] 'region' must be a code like EI07");
   }
   if (cfg.warnings_url !== undefined && !/^https:\/\//.test(String(cfg.warnings_url))) {
     throw new Error("[met-eireann-live-card] 'warnings_url' must be an https URL");
@@ -344,6 +344,11 @@ const ENTITIES: Record<string, string> = {
   deg: "°",
 };
 
+/** A number outside Unicode in the feed must not stop the card from drawing. */
+function codePoint(n: number): string {
+  return n <= 0x10ffff ? String.fromCodePoint(n) : "";
+}
+
 /** Feed descriptions are HTML; turn them into plain lines (rendered as text, never as HTML). */
 export function htmlToText(html: string): string {
   return html
@@ -351,8 +356,8 @@ export function htmlToText(html: string): string {
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(p|div|ul|ol|li|h\d)>/gi, "\n")
     .replace(/<[^>]*>/g, "")
-    .replace(/&#(\d+);/g, (_m, d: string) => String.fromCodePoint(Number(d)))
-    .replace(/&#x([0-9a-f]+);/gi, (_m, h: string) => String.fromCodePoint(Number.parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_m, d: string) => codePoint(Number(d)))
+    .replace(/&#x([0-9a-f]+);/gi, (_m, h: string) => codePoint(Number.parseInt(h, 16)))
     .replace(/&([a-z]+);/gi, (m, name: string) => ENTITIES[name.toLowerCase()] ?? m)
     .split("\n")
     .map((line) => line.replace(/\s+/g, " ").trim())

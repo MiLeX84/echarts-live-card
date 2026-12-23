@@ -32,7 +32,7 @@ import { weatherSvg } from "./card/weather-svg";
  *
  *   type: custom:met-eireann-live-card
  *   entity: weather.met_eireann   # any weather entity with hourly forecasts
- *   region: EI04                  # Met Éireann warning region (EI04 = Cork)
+ *   region: EI07                  # Met Éireann warning region
  *
  * Forecasts come from Home Assistant (weather/subscribe_forecast, pushed on
  * change). Warnings are fetched from met.ie in the browser (the feed allows
@@ -89,7 +89,7 @@ export class MetEireannLiveCard extends LitElement {
       ) ??
       Object.keys(hass?.states ?? {}).find((id) => id.startsWith("weather.")) ??
       "weather.home";
-    return { entity, region: "EI04" };
+    return { entity };
   }
 
   public setConfig(config: unknown): void {

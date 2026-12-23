@@ -182,6 +182,8 @@ export type StatisticsGenerator = {
 
     /** Cache TTL — default 300 (5 min, statistics don't change fast) */
     cache_seconds?: number;
+    /** Decimals of the values, 0-10. Default 2. */
+    round?: number;
 
     /**
      * Unit conversion done by Home Assistant, passed straight to

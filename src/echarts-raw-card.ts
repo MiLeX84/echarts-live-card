@@ -21,7 +21,11 @@ import {
   safeResize,
 } from "./echarts/instance";
 
-import { shouldUpdateForHassChange, snapshotFingerprints } from "./card/watched";
+import {
+  collectLiveEntities,
+  shouldUpdateForHassChange,
+  snapshotFingerprints,
+} from "./card/watched";
 import { applyCardVariables, cardStyleVariables } from "./card/style-vars";
 import {
   browserStorage,
@@ -40,15 +44,36 @@ import {
 /** How long a detached chart is kept before it is disposed (keep_chart_on_detach). */
 const DETACHED_DISPOSE_MS = 10 * 60 * 1000;
 
-/* ------------------------------------------------------------------
- * Guards + helpers
- * ------------------------------------------------------------------ */
+/** Redraws caused by $entity/$data values inside the history cache window, at most this often. */
+const LIVE_UPDATE_MIN_MS = 2_000;
+
+/** Charts with $history/$statistics move on at least this often, even if no entity changes. */
+const IDLE_REFRESH_MIN_MS = 5 * 60 * 1000;
+
+/** Retry after a failed history/statistics request. */
+const RETRY_MS = 15_000;
 
 /* ------------------------------------------------------------------
  * Card
  * ------------------------------------------------------------------ */
 
+/** HA rejects with plain `{code, message}` objects as well as with Errors. */
+function errorText(err: unknown): string {
+  const e = err as { message?: unknown; error?: unknown; body?: { message?: unknown } } | undefined;
+  return String(e?.message ?? e?.body?.message ?? e?.error ?? err);
+}
+
 export class EchartsRawCard extends LitElement {
+  public static getStubConfig(): Record<string, unknown> {
+    return {
+      option: {
+        xAxis: { type: "category", data: ["Mon", "Tue", "Wed", "Thu", "Fri"] },
+        yAxis: { type: "value" },
+        series: [{ type: "bar", data: [12, 18, 9, 22, 15] }],
+      },
+    };
+  }
+
   static properties = {
     hass: { attribute: false },
     _config: { state: true },
@@ -96,6 +121,13 @@ export class EchartsRawCard extends LitElement {
   // prevent hass-driven re-fetch storms
   private _nextHistoryAllowedMs = 0;
 
+  // entities read by $entity/$data tokens; these may redraw inside the history window
+  private _liveEntities = new Set<string>();
+  private _nextLiveAllowedMs = 0;
+
+  // re-runs charts with fetched data when nothing else does (idle entity, failed request)
+  private _refreshTimer?: ReturnType<typeof setTimeout>;
+
   // track current ECharts theme ("dark" | undefined)
   private _echartsTheme: string | undefined;
 
@@ -112,6 +144,7 @@ export class EchartsRawCard extends LitElement {
   // touch_emphasis "hold": listeners on the container + safety timer
   private _holdWiredEl?: HTMLElement;
   private _holdTimer?: ReturnType<typeof setTimeout>;
+  private _onHoldScroll?: () => void;
 
   // frameless / variables currently applied to the host
   private _appliedVars: Record<string, string> = {};
@@ -128,12 +161,14 @@ export class EchartsRawCard extends LitElement {
     this._debugResolvedOptionText = undefined;
     this._watchedEntities.clear();
     this._lastFingerprints.clear();
+    this._liveEntities = collectLiveEntities(this._config.option);
+    this._nextLiveAllowedMs = 0;
+    this._clearRefreshTimer();
+    // a run still waiting for data belongs to the previous config
+    this._runId++;
 
     // reset throttle on config change
     this._nextHistoryAllowedMs = 0;
-
-    // ensure theme is re-evaluated after config changes
-    this._echartsTheme = undefined;
 
     this._forceFullOption = true;
 
@@ -221,7 +256,30 @@ export class EchartsRawCard extends LitElement {
     );
     el.addEventListener("touchend", clearSoon, { passive: true });
     el.addEventListener("touchcancel", clearSoon, { passive: true });
-    window.addEventListener("scroll", clearSoon, { passive: true, capture: true });
+    this._onHoldScroll = clearSoon;
+    this._listenHoldScroll();
+  }
+
+  /** The scroll listener sits on window, so it must go when the card leaves the page. */
+  private _listenHoldScroll(): void {
+    if (!this._onHoldScroll) return;
+    window.addEventListener("scroll", this._onHoldScroll, { passive: true, capture: true });
+  }
+
+  private _clearRefreshTimer(): void {
+    if (this._refreshTimer !== undefined) clearTimeout(this._refreshTimer);
+    this._refreshTimer = undefined;
+  }
+
+  private _scheduleRefresh(ms: number): void {
+    this._clearRefreshTimer();
+    if (!this._isConnected) return;
+    this._refreshTimer = setTimeout(() => {
+      this._refreshTimer = undefined;
+      if (!this._isConnected) return;
+      if (document.hidden) this._scheduleRefresh(ms);
+      else this._applyOption();
+    }, ms);
   }
 
   private _lastOptionKey(): string | undefined {
@@ -345,6 +403,10 @@ export class EchartsRawCard extends LitElement {
 
     this._resizeObserver?.disconnect();
     this._resizeObserver = undefined;
+    this._clearRefreshTimer();
+    if (this._onHoldScroll) {
+      window.removeEventListener("scroll", this._onHoldScroll, { capture: true });
+    }
 
     this._clearDetachedDisposeTimer();
     if (this._liveOptions().keepChartOnDetach && this._chart) {
@@ -365,6 +427,7 @@ export class EchartsRawCard extends LitElement {
     super.connectedCallback();
     this._isConnected = true;
     this._clearDetachedDisposeTimer();
+    this._listenHoldScroll();
 
     // HA moves card elements in the DOM (masonry column shuffles, view/dashboard
     // switches), which runs disconnectedCallback → connectedCallback on the SAME
@@ -379,6 +442,8 @@ export class EchartsRawCard extends LitElement {
         if (!this._isConnected) return;
         this._setupResizeObserver();
         this._syncChartWithContainer();
+        // A chart kept while detached still shows old data and has no refresh timer.
+        if (this._chartHasOption && this._loading !== true) this._applyOption();
       });
     }
 
@@ -560,7 +625,17 @@ export class EchartsRawCard extends LitElement {
       // If the card contains $history, do NOT continuously re-run on hass churn;
       // only allow once per cache window (minimum of all cache_seconds tokens).
       if (this._config?.option && containsHistoryToken(this._config.option)) {
-        if (Date.now() < this._nextHistoryAllowedMs) return;
+        const now = Date.now();
+        if (now < this._nextHistoryAllowedMs) {
+          // Fetched data comes from the cache here; only live values are new.
+          if (
+            now >= this._nextLiveAllowedMs &&
+            shouldUpdateForHassChange(this.hass, this._liveEntities, this._lastFingerprints)
+          ) {
+            this._applyOption();
+          }
+          return;
+        }
       }
 
       if (shouldUpdateForHassChange(this.hass, this._watchedEntities, this._lastFingerprints)) {
@@ -569,7 +644,10 @@ export class EchartsRawCard extends LitElement {
     }
   }
 
-  private async _fetchHistory(spec: HistoryGenerator["$history"]): Promise<unknown> {
+  private async _fetchHistory(
+    spec: HistoryGenerator["$history"],
+    warnings: string[],
+  ): Promise<unknown> {
     if (!this.hass) return [];
 
     try {
@@ -584,20 +662,19 @@ export class EchartsRawCard extends LitElement {
       const e = err as Error & { code?: string };
       if (e?.code === "ECHARTS_RAW_CARD_INVALID_HISTORY_TIME") {
         // Non-fatal: drop this $history value, keep rendering the rest of the option.
-        this._warning = e.message;
+        warnings.push(e.message);
 
-        // Preserve the expected data shape as best we can.
-        // - mode=values expects array of [ts,value]
-        // - mode=series expects array of series objects
-        const mode = spec.mode ?? (spec.entities && spec.entities.length > 1 ? "series" : "values");
-        if (mode === "series") return [];
+        // Both modes (points or series) are arrays.
         return [];
       }
       throw err;
     }
   }
 
-  private async _fetchStatistics(spec: StatisticsGenerator["$statistics"]): Promise<unknown> {
+  private async _fetchStatistics(
+    spec: StatisticsGenerator["$statistics"],
+    warnings: string[],
+  ): Promise<unknown> {
     if (!this.hass) return [];
 
     try {
@@ -609,9 +686,16 @@ export class EchartsRawCard extends LitElement {
         nowMs: Date.now(),
       });
     } catch (err) {
-      this._warning = (err as Error).message;
+      // Same as history: a dropped connection must not empty a chart that shows data.
+      if (this._chartHasOption) throw err;
+      warnings.push(errorText(err));
+      this._scheduleRefresh(RETRY_MS);
       return [];
     }
+  }
+
+  private _idleRefreshMs(option: unknown): number {
+    return Math.max(IDLE_REFRESH_MIN_MS, minHistoryCacheSecondsInOptionTree(option) * 1000);
   }
 
   private _applyOption(): void {
@@ -667,23 +751,24 @@ export class EchartsRawCard extends LitElement {
 
     // optimistic throttle BEFORE awaiting history fetch, so hass churn can't restart mid-flight
     if (needsHistory) {
-      const ttl = minHistoryCacheSecondsInOptionTree(config.option, 30) * 1000;
+      const ttl = minHistoryCacheSecondsInOptionTree(config.option) * 1000;
       this._nextHistoryAllowedMs = Date.now() + ttl;
       this._loading = true;
     }
+    this._nextLiveAllowedMs = Date.now() + LIVE_UPDATE_MIN_MS;
+    if (needsHistory) this._scheduleRefresh(this._idleRefreshMs(config.option));
 
-    this._error = undefined;
-    this._warning = undefined;
+    const warnings: string[] = [];
+    const watched = new Set<string>();
+    let resolvedOk = false;
 
     try {
-      const watched = new Set<string>();
-
       const resolved = (await deepResolveTokensAsync(
         config.option,
         hass,
         watched,
-        async (spec) => this._fetchHistory(spec),
-        async (spec) => this._fetchStatistics(spec),
+        async (spec) => this._fetchHistory(spec, warnings),
+        async (spec) => this._fetchStatistics(spec, warnings),
       )) as EChartsOption;
 
       // cancelled/replaced
@@ -693,9 +778,8 @@ export class EchartsRawCard extends LitElement {
       this._ensureChart();
       if (!this._chart) return;
 
+      resolvedOk = true;
       this._watchedEntities = watched;
-      // NOTE: don't reset _warning here — _fetchHistory/_fetchStatistics may
-      // have set a non-fatal warning during resolution that must survive.
 
       const opt = resolved as Record<string, unknown>;
       const option: EChartsOption =
@@ -715,7 +799,7 @@ export class EchartsRawCard extends LitElement {
           `formatting into a token/transform. Disabling those functions should make the ` +
           `chart render.`;
 
-        this._warning = `[echarts-raw-card] ${msg}`;
+        warnings.push(`[echarts-raw-card] ${msg}`);
 
         if (this._debugFlags().logResolvedOption) {
           console.warn("[echarts-raw-card]", msg);
@@ -772,12 +856,29 @@ export class EchartsRawCard extends LitElement {
           }
         }, 50);
       }
-      snapshotFingerprints(this.hass, this._watchedEntities, this._lastFingerprints);
+      snapshotFingerprints(hass, this._watchedEntities, this._lastFingerprints);
+      // Set once, at the end: clearing them first made the card jump on every refresh.
+      this._error = undefined;
+      this._warning = warnings.length > 0 ? warnings.join("\n") : undefined;
 
       // Resize once after setting option (helps when HA lays out late)
       safeResize(this._chart, el);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      // A run that was replaced (new config, card moved) must not touch the current chart.
+      if (runId !== this._runId) return;
+
+      const msg = errorText(err);
+      if (!resolvedOk) {
+        // Data could not be fetched: keep what is on screen and try again soon.
+        this._watchedEntities = watched;
+        this._scheduleRefresh(RETRY_MS);
+        if (this._chartHasOption) {
+          console.warn("[echarts-raw-card] refresh failed, keeping the last chart:", err);
+          return;
+        }
+        this._warning = `Could not load data (${msg}). Trying again.`;
+        return;
+      }
       this._error = msg;
 
       // DO NOT clear() here; it can wedge ECharts into a blank state during resize/layout churn.

@@ -48,6 +48,13 @@ export class LiveTilesCard extends AuroraElement<TilesConfig> {
   private _timer?: ReturnType<typeof setInterval>;
   private _loaded = false;
 
+  public static getStubConfig(): Record<string, unknown> {
+    return {
+      title: "Tiles",
+      items: [{ name: "Sun", entity: "sun.sun", icon: "mdi:white-balance-sunny" }],
+    };
+  }
+
   public setConfig(config: TilesConfig): void {
     if (!Array.isArray(config.items)) throw new Error("live-tiles-card: items needed");
     this._config = config;
@@ -118,7 +125,8 @@ export class LiveTilesCard extends AuroraElement<TilesConfig> {
     if (!i.bar || num === undefined) return nothing;
     const min = i.bar.min ?? 0;
     const max = i.bar.max ?? 100;
-    const pct = (v: number) => Math.min(100, Math.max(0, ((v - min) / (max - min)) * 100));
+    const pct = (v: number) =>
+      max > min ? Math.min(100, Math.max(0, ((v - min) / (max - min)) * 100)) : 0;
     const target = i.bar.target ? toNumber(states[i.bar.target]?.state) : undefined;
     return html`<span class="bar"
       ><span style="width:${pct(num)}%;background:${color}"></span>${target === undefined
@@ -160,7 +168,9 @@ export class LiveTilesCard extends AuroraElement<TilesConfig> {
       else this.act(i.tap ?? openInfo);
     };
     const attrs = st?.attributes ?? {};
-    const slider = kind === "setting" && unlocked && r.num !== undefined;
+    // The helper's own number, not the displayed one (which may be converted, MWh to kWh).
+    const setting = kind === "setting" && unlocked ? toNumber(st?.state) : undefined;
+    const slider = setting !== undefined;
     const options =
       kind === "select" && unlocked ? (attrs.options as string[] | undefined) : undefined;
     const cls = `tile glass ${on ? "on" : ""} ${i.wide || slider ? "wide" : ""} ${armed ? "armed" : ""} ${r.stale ? "stale" : ""}`;
@@ -208,7 +218,7 @@ export class LiveTilesCard extends AuroraElement<TilesConfig> {
             min=${Number(attrs.min ?? 0)}
             max=${Number(attrs.max ?? 100)}
             step=${Number(attrs.step ?? 1)}
-            .value=${String(r.num)}
+            .value=${String(setting)}
             @change=${(ev: Event) =>
               this.act({
                 service: `${entity.split(".")[0]}.set_value`,
