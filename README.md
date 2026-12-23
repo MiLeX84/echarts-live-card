@@ -584,7 +584,7 @@ Set `extra_hours: none` to never call it. Open-Meteo is free for non-commercial 
 type: custom:met-eireann-live-card
 entity: weather.met_eireann
 region: EI07 # your county's code
-title: Bandon
+title: Weather
 ```
 
 | Option | Default | Notes |
