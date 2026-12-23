@@ -4,6 +4,7 @@ import { normalizeEntitySpec, parseTime } from "../tokens/entity";
 import { coerceHistoryPointNumber } from "../tokens/transforms";
 import type { HistoryStateLike } from "./decode";
 import { histAttributes, histEntityId, histState, histTimestampMs } from "./decode";
+import { HISTORY_CACHE_SECONDS } from "./cache-ttl";
 import { downsample, roundPoints } from "./downsample";
 
 export function historyCacheKey(
@@ -59,7 +60,7 @@ export async function fetchHistory({
   nowMs,
 }: FetchHistoryArgs): Promise<unknown> {
   // bucket endMs when end is implicit so cache keys & HA params are stable inside cache_seconds
-  const cacheSeconds = spec.cache_seconds ?? 30;
+  const cacheSeconds = spec.cache_seconds ?? HISTORY_CACHE_SECONDS;
   let endMs = parseTime(spec.end, nowMs);
   if (spec.end == null) {
     const bucket = Math.max(1, cacheSeconds) * 1000;
@@ -104,7 +105,15 @@ export async function fetchHistory({
   params.set("end_time", endIso);
 
   // default OFF (your own testing: commenting it fixed the chart)
-  if (spec.minimal_response) params.set("minimal_response", "1");
+  if (spec.attr) {
+    // HA leaves out attribute-only changes for most domains unless asked, and
+    // minimal_response would strip the attributes this token reads.
+    params.set("significant_changes_only", "0");
+  } else {
+    if (spec.minimal_response) params.set("minimal_response", "1");
+    // Attributes are never read here; without them the answer is far smaller.
+    params.set("no_attributes", "1");
+  }
 
   // IMPORTANT:
   // HA history frequently ignores repeated filter_entity_id params (keeps only the first).
@@ -149,7 +158,7 @@ export async function fetchHistory({
       const id = histEntityId(s) ?? arrEntityId;
       if (!id || !perEntity[id]) continue;
 
-      const ts = histTimestampMs(s);
+      const ts = histTimestampMs(s, Boolean(spec.attr));
       if (ts == null) continue;
 
       const raw = spec.attr ? histAttributes(s)?.[spec.attr] : histState(s);

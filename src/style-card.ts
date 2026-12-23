@@ -78,6 +78,8 @@ export class LiveStyleCard extends LitElement {
   private _unsub?: Promise<() => Promise<void>>;
   private _subTemplate?: string;
   private _warned = false;
+  /** Template HA refused, and when it may be tried again. */
+  private _refused?: { template: string; until: number };
 
   public static getStubConfig(): Record<string, unknown> {
     return {
@@ -124,6 +126,8 @@ export class LiveStyleCard extends LitElement {
   private _syncSubscription(): void {
     const want = this.isConnected && this.hass?.connection ? this._template : undefined;
     if (want === this._subTemplate) return;
+    // Without this, a broken template was sent to HA again on every state change.
+    if (want && this._refused?.template === want && Date.now() < this._refused.until) return;
     this._unsubscribe();
     if (!want || !this.hass?.connection) return;
     this._subTemplate = want;
@@ -144,6 +148,7 @@ export class LiveStyleCard extends LitElement {
       .catch((err: unknown) => {
         console.warn("[live-style-card] template subscription failed:", err);
         if (this._subTemplate === want) this._subTemplate = undefined;
+        this._refused = { template: want, until: Date.now() + 60_000 };
         return async () => {};
       });
   }

@@ -386,6 +386,7 @@ option:
 | `name_from` | string | `friendly_name` | `friendly_name` or `entity_id` |
 | `series_type` | string | `bar` | `line` · `bar` · `scatter` (used in `series` mode) |
 | `cache_seconds` | number | `300` | Cache TTL (statistics don't change fast) |
+| `round` | number | `2` | Decimals of the values, 0-10 |
 | `series_overrides` | object | — | Per-series ECharts overrides keyed by name |
 
 > **When to use `$statistics` vs `$history`:**  
@@ -548,6 +549,7 @@ grid_options:
 | `locked` | `true` | Start locked |
 | `auto_reset_minutes` | `0` | Reset and lock this long after unlocking |
 | `show_open_link` | `false` | Open-on-windy.com button |
+| `location_precision` | `2` | Decimals of the coordinates sent to windy.com (0-4). 2 is about 1 km |
 
 Limits of the free embed: no 1-hour forecast steps, no account login. Double-tap on the locked map
 also unlocks it.
@@ -581,14 +583,14 @@ Set `extra_hours: none` to never call it. Open-Meteo is free for non-commercial 
 ```yaml
 type: custom:met-eireann-live-card
 entity: weather.met_eireann
-region: EI04 # Cork
+region: EI07 # your county's code
 title: Bandon
 ```
 
 | Option | Default | Notes |
 | --- | --- | --- |
 | `entity` | – | Required. Weather entity with hourly forecasts |
-| `region` | – | Met Éireann warning region, e.g. `EI04` (Cork). Without it (and without the two below) no warnings are shown |
+| `region` | – | Met Éireann warning region, e.g. `EI07`. Without it (and without the two below) no warnings are shown |
 | `warnings_url` | – | Full feed URL; overrides `region` (e.g. `.../warning_IRELAND.json` for all counties) |
 | `warnings_entity` | – | Read warnings from this entity's `warnings` attribute instead of fetching |
 | `refresh_minutes` | `10` | Warnings fetch interval |
@@ -602,7 +604,7 @@ title: Bandon
 | `extra_hours` | `open-meteo` | Source for pop-up hours the entity lacks; `none` = only the entity's hours |
 | `title` | – | Card heading |
 
-Region codes follow Met Éireann's feed (`EI04` Cork; the `warning_IRELAND.json` feed lists every
+Region codes follow Met Éireann's feed (`EI` plus two digits; the `warning_IRELAND.json` feed lists every
 code in each warning's `regions`). A missing county file (HTTP 404, which Met Éireann serves while a county has no warnings) shows as "No active warnings". If the feed can't be reached, the last list stays on screen with
 a note. Theme variables: `--met-tile-background` (day tiles, warnings) and `--met-label-background`
 (row labels), `--met-dialog-background` (day pop-up). Data: Met Éireann, under its open-data licence (attribution shown on the card).

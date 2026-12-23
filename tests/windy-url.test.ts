@@ -53,7 +53,7 @@ describe("validateWindyConfig", () => {
 describe("resolveLocation", () => {
   const hass = hassWith({
     "zone.home": { latitude: 48.8584, longitude: 2.2945 },
-    "person.alex": { latitude: 53.35, longitude: -6.26 },
+    "person.demo": { latitude: 53.35, longitude: -6.26 },
   });
 
   it("prefers explicit coordinates", () => {
@@ -68,7 +68,7 @@ describe("resolveLocation", () => {
   });
 
   it("uses the location entity", () => {
-    expect(resolveLocation({ type: "x", location: "person.alex" }, hass)).toEqual({
+    expect(resolveLocation({ type: "x", location: "person.demo" }, hass)).toEqual({
       lat: 53.35,
       lon: -6.26,
     });
@@ -85,13 +85,20 @@ describe("resolveLocation", () => {
 // ---------------------------------------------------------------------------
 
 describe("buildWindyEmbedUrl", () => {
+  it("sends about 1 km precision unless told otherwise", () => {
+    const at = { lat: 12.345678, lon: -7.654321 };
+    const lat = (location_precision?: number) =>
+      new URL(buildWindyEmbedUrl({ type: "x", location_precision }, at)).searchParams.get("lat");
+    expect([lat(), lat(4), lat(0), lat(9)]).toEqual(["12.35", "12.3457", "12", "12.3457"]);
+  });
+
   it("builds the embed URL with defaults", () => {
     const url = new URL(buildWindyEmbedUrl({ type: "x" }, { lat: 48.85841, lon: 2.29451 }));
     expect(url.origin + url.pathname).toBe("https://embed.windy.com/embed.html");
     const p = url.searchParams;
-    expect(p.get("lat")).toBe("48.8584");
-    expect(p.get("lon")).toBe("2.2945");
-    expect(p.get("detailLat")).toBe("48.8584");
+    expect(p.get("lat")).toBe("48.86");
+    expect(p.get("lon")).toBe("2.29");
+    expect(p.get("detailLat")).toBe("48.86");
     expect(p.get("zoom")).toBe("7");
     expect(p.get("overlay")).toBe("wind");
     expect(p.get("product")).toBe("ecmwf");

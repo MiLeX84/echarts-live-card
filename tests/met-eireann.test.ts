@@ -21,7 +21,7 @@ import {
 } from "../src/card/met-eireann";
 
 // ---------------------------------------------------------------------------
-// Fixtures (shape of https://www.met.ie/Open_Data/json/warning_EI04.json)
+// Fixtures (shape of https://www.met.ie/Open_Data/json/warning_EI07.json)
 // ---------------------------------------------------------------------------
 
 const FEED = [
@@ -35,11 +35,11 @@ const FEED = [
     issued: "2026-12-19T08:58:22.930423+00:00",
     onset: "2026-12-19T21:00:00+00:00",
     expiry: "2026-12-20T09:00:00+00:00",
-    headline: "Status Yellow - Wind warning for Cork, Waterford",
+    headline: "Status Yellow - Wind warning for Dublin, Wicklow",
     description:
       "<p>Strong and gusty northwesterly winds.</p><p>Be aware of potential impacts:</p><ul><li>Debris, loose objects displaced</li><li>Difficult driving &amp; cycling</li></ul>",
     status: "Warning",
-    regions: ["EI04"],
+    regions: ["EI07"],
   },
   {
     id: 5,
@@ -48,9 +48,9 @@ const FEED = [
     level: "Orange",
     onset: "2026-12-21T12:00:00+00:00",
     expiry: "2026-12-22T06:00:00+00:00",
-    headline: "Status Orange - Rain warning for Cork",
+    headline: "Status Orange - Rain warning for Dublin",
     description: "",
-    regions: ["EI04"],
+    regions: ["EI07"],
   },
 ];
 
@@ -76,14 +76,14 @@ describe("validateMetConfig", () => {
   });
 
   it("builds the feed url from the region", () => {
-    expect(warningsUrl({ type: "x", entity: "weather.a", region: "ei04" })).toBe(
-      "https://www.met.ie/Open_Data/json/warning_EI04.json",
+    expect(warningsUrl({ type: "x", entity: "weather.a", region: "ei07" })).toBe(
+      "https://www.met.ie/Open_Data/json/warning_EI07.json",
     );
   });
 
   it("does not fetch when a warnings entity is set", () => {
     expect(
-      warningsUrl({ type: "x", entity: "weather.a", region: "EI04", warnings_entity: "sensor.w" }),
+      warningsUrl({ type: "x", entity: "weather.a", region: "EI07", warnings_entity: "sensor.w" }),
     ).toBeUndefined();
   });
 });
@@ -96,7 +96,7 @@ describe("parseWarnings", () => {
   it("parses the feed list", () => {
     const out = parseWarnings(FEED);
     expect(out).toHaveLength(2);
-    expect(out[0]).toMatchObject({ id: "4", level: "yellow", type: "Wind", regions: ["EI04"] });
+    expect(out[0]).toMatchObject({ id: "4", level: "yellow", type: "Wind", regions: ["EI07"] });
     expect(out[1].level).toBe("orange");
   });
 

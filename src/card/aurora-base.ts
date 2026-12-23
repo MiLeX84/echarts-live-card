@@ -32,6 +32,7 @@ export abstract class AuroraElement<C> extends LitElement {
   private _armTimer?: ReturnType<typeof setTimeout>;
   private _holdTimer?: ReturnType<typeof setTimeout>;
   private _held = false;
+  private _clock?: ReturnType<typeof setInterval>;
 
   protected abstract watched(): string[];
   /** Every value the card shows; used to find templates. */
@@ -49,11 +50,17 @@ export abstract class AuroraElement<C> extends LitElement {
   public connectedCallback(): void {
     super.connectedCallback();
     this.syncTemplates();
+    this.requestUpdate();
+    // Age marks, relative times and the greeting change with the clock, not with a state.
+    this._clock = setInterval(() => {
+      if (!document.hidden) this.requestUpdate();
+    }, 60_000);
   }
 
   public disconnectedCallback(): void {
     super.disconnectedCallback();
     this._dropTemplates();
+    clearInterval(this._clock);
     clearTimeout(this._armTimer);
     clearTimeout(this._holdTimer);
     this._armed = undefined;
@@ -120,7 +127,8 @@ export abstract class AuroraElement<C> extends LitElement {
   }
 
   protected shouldUpdate(changed: Map<string, unknown>): boolean {
-    if (changed.size > 1 || !changed.has("hass")) return true;
+    // Nothing listed = requestUpdate() from the clock or from connecting.
+    if (changed.size !== 1 || !changed.has("hass")) return true;
     const old = changed.get("hass") as HomeAssistant | undefined;
     if (!old) return true;
     return this.watched().some((id) => old.states[id] !== this.hass?.states[id]);

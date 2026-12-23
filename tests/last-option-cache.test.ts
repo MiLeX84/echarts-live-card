@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   LAST_OPTION_KEY_PREFIX,
+  LAST_OPTION_MAX_ENTRIES,
   hashString,
   lastOptionStorageKey,
   loadLastOption,
@@ -16,6 +17,13 @@ function makeStorage(): StorageLike & { data: Map<string, string> } {
   const data = new Map<string, string>();
   return {
     data,
+    get length() {
+      return data.size;
+    },
+    key: (index) => [...data.keys()][index] ?? null,
+    removeItem: (key) => {
+      data.delete(key);
+    },
     getItem: (key) => data.get(key) ?? null,
     setItem: (key, value) => {
       data.set(key, value);
@@ -85,6 +93,9 @@ describe("saveLastOption / loadLastOption", () => {
 
   it("returns false when storage throws (quota exceeded)", () => {
     const storage: StorageLike = {
+      length: 0,
+      key: () => null,
+      removeItem: () => {},
       getItem: () => null,
       setItem: () => {
         throw new Error("QuotaExceededError");
@@ -111,11 +122,45 @@ describe("saveLastOption / loadLastOption", () => {
 
   it("returns undefined when getItem throws", () => {
     const storage: StorageLike = {
+      length: 0,
+      key: () => null,
+      removeItem: () => {},
       getItem: () => {
         throw new Error("SecurityError");
       },
       setItem: () => {},
     };
     expect(loadLastOption(storage, "k")).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Pruning
+// ---------------------------------------------------------------------------
+describe("snapshot limit", () => {
+  const snapshots = (s: { data: Map<string, string> }) =>
+    [...s.data.keys()].filter((k) => k !== `${LAST_OPTION_KEY_PREFIX}index`);
+
+  it("keeps at most the newest entries and never touches other keys", () => {
+    const storage = makeStorage();
+    storage.setItem("hassTokens", "keep");
+    storage.setItem(`${LAST_OPTION_KEY_PREFIX}legacy`, "{}");
+    for (let i = 0; i < LAST_OPTION_MAX_ENTRIES + 5; i++) {
+      saveLastOption(storage, `${LAST_OPTION_KEY_PREFIX}${i}`, { i }, undefined, i + 1);
+    }
+    const left = snapshots(storage).filter((k) => k !== "hassTokens");
+    expect(left).toHaveLength(LAST_OPTION_MAX_ENTRIES);
+    expect(left).not.toContain(`${LAST_OPTION_KEY_PREFIX}legacy`);
+    expect(left).not.toContain(`${LAST_OPTION_KEY_PREFIX}0`);
+    expect(storage.getItem("hassTokens")).toBe("keep");
+  });
+
+  it("drops the oldest when the total grows too large", () => {
+    const storage = makeStorage();
+    const big = { t: "x".repeat(390_000) };
+    for (let i = 0; i < 5; i++) {
+      saveLastOption(storage, `${LAST_OPTION_KEY_PREFIX}${i}`, big, undefined, i + 1);
+    }
+    expect(snapshots(storage)).toEqual([2, 3, 4].map((i) => `${LAST_OPTION_KEY_PREFIX}${i}`));
   });
 });

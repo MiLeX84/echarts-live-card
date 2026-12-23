@@ -34,6 +34,10 @@ interface RoomsConfig {
 }
 
 export class LiveRoomsCard extends AuroraElement<RoomsConfig> {
+  public static getStubConfig(): Record<string, unknown> {
+    return { title: "Rooms", rooms: [{ name: "Living room", icon: "mdi:sofa" }] };
+  }
+
   public setConfig(config: RoomsConfig): void {
     if (!Array.isArray(config.rooms)) throw new Error("live-rooms-card: rooms needed");
     this._config = config;

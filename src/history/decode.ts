@@ -22,8 +22,13 @@ export function histAttributes(s: HistoryStateLike): Record<string, unknown> | u
   return a && typeof a === "object" ? (a as Record<string, unknown>) : undefined;
 }
 
-export function histTimestampMs(s: HistoryStateLike): number | undefined {
-  const t = (s.last_changed ??
+/**
+ * Time of a history row. `updated`: prefer the last update, because an attribute
+ * change leaves last_changed (the state's own time) where it was.
+ */
+export function histTimestampMs(s: HistoryStateLike, updated = false): number | undefined {
+  const t = ((updated ? (s.last_updated ?? s.lu) : undefined) ??
+    s.last_changed ??
     s.last_updated ??
     s.lc ??
     s.lu ??

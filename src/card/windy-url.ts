@@ -14,6 +14,8 @@ export interface WindyCardConfig {
   metric_temp?: string;
   metric_rain?: string;
   marker?: boolean;
+  /** Decimals of the coordinates sent to windy.com, 0-4. Default 2 (about 1 km). */
+  location_precision?: number;
   /** Card height in px (masonry) and the basis for the default sections rows. Default 450. */
   height?: number | string;
   /** Start locked (page scrolls past the map). Default true. */
@@ -40,6 +42,7 @@ export const WINDY_DEFAULTS = {
   metric_rain: "default",
   marker: true,
   height: 450,
+  location_precision: 2,
 } as const;
 
 function num(value: unknown): number | undefined {
@@ -88,12 +91,16 @@ export function resolveLocation(
   return undefined;
 }
 
-function round(n: number): string {
-  return String(Math.round(n * 10_000) / 10_000);
+/** Coordinates go to windy.com: 2 decimals is about 1 km, enough for a weather map. */
+function rounder(config: WindyCardConfig): (n: number) => string {
+  const p = num(config.location_precision) ?? WINDY_DEFAULTS.location_precision;
+  const factor = 10 ** Math.min(4, Math.max(0, Math.round(p)));
+  return (n) => String(Math.round(n * factor) / factor);
 }
 
 export function buildWindyEmbedUrl(config: WindyCardConfig, loc: LatLon): string {
   const d = WINDY_DEFAULTS;
+  const round = rounder(config);
   const params = new URLSearchParams({
     type: "map",
     location: "coordinates",
@@ -116,6 +123,7 @@ export function buildWindyEmbedUrl(config: WindyCardConfig, loc: LatLon): string
 }
 
 export function buildWindyOpenUrl(config: WindyCardConfig, loc: LatLon): string {
+  const round = rounder(config);
   const zoom = num(config.zoom) ?? WINDY_DEFAULTS.zoom;
   const overlay = config.overlay ?? WINDY_DEFAULTS.overlay;
   return `https://www.windy.com/?${overlay},${round(loc.lat)},${round(loc.lon)},${zoom}`;

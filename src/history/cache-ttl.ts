@@ -1,22 +1,25 @@
 import { isHistoryGenerator, isStatisticsGenerator } from "../tokens/guards";
 
-export function minHistoryCacheSecondsInOptionTree(option: unknown, fallback = 30): number {
-  let min = Infinity;
+/** Cache times used by the fetchers when a token has no `cache_seconds`. */
+export const HISTORY_CACHE_SECONDS = 30;
+export const STATISTICS_CACHE_SECONDS = 300;
 
-  const walk = (v: unknown) => {
-    if (!v) return;
-    if (isHistoryGenerator(v)) {
-      const cs = v.$history.cache_seconds;
-      if (typeof cs === "number" && cs > 0) min = Math.min(min, cs);
-      return;
-    }
-    if (isStatisticsGenerator(v)) {
-      const cs = v.$statistics.cache_seconds;
-      if (typeof cs === "number" && cs > 0) min = Math.min(min, cs);
-      return;
-    }
-    if (Array.isArray(v)) return v.forEach(walk);
-    if (typeof v === "object") Object.values(v as Record<string, unknown>).forEach(walk);
+/** Shortest cache time of all $history/$statistics tokens, counting each token's default. */
+export function minHistoryCacheSecondsInOptionTree(
+  option: unknown,
+  fallback = HISTORY_CACHE_SECONDS,
+): number {
+  let min = Infinity;
+  const add = (seconds: unknown, def: number) => {
+    min = Math.min(min, typeof seconds === "number" && seconds > 0 ? seconds : def);
+  };
+
+  const walk = (v: unknown): void => {
+    if (!v || typeof v !== "object") return;
+    if (isHistoryGenerator(v)) add(v.$history.cache_seconds, HISTORY_CACHE_SECONDS);
+    else if (isStatisticsGenerator(v)) {
+      add(v.$statistics.cache_seconds, STATISTICS_CACHE_SECONDS);
+    } else Object.values(v).forEach(walk);
   };
 
   walk(option);
